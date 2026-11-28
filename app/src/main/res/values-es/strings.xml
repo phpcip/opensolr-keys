@@ -42,4 +42,10 @@
     <string name="s_import_done">Ajustes cargados desde el archivo.</string>
     <string name="s_import_bad">No es un archivo de ajustes de Opensolr Keys. No se ha cambiado nada.</string>
     <string name="s_backup_io">No se pudo leer ni escribir el archivo. No se ha cambiado nada.</string>
+    <string name="s_codes">Copiar códigos de los mensajes</string>
+    <string name="s_codes_hint">Los códigos de inicio de sesión que llegan por SMS, correo o WhatsApp se copian al instante: tócalos en la barra para pegarlos. Se leen solo en el teléfono.</string>
+    <string name="s_codes_needs">Activa Opensolr Keys en Acceso a notificaciones para capturar los códigos.</string>
+    <string name="s_code_label">Código</string>
+    <string name="s_codes_fill">Escribir los códigos solo</string>
+    <string name="s_codes_fill_hint">El código capturado se escribe en el campo de código abierto (lo que había se reemplaza) y se confirma, como si pulsaras Intro.</string>
 </resources>

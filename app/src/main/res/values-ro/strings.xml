@@ -42,4 +42,10 @@
     <string name="s_import_done">Setările au fost încărcate din fișier.</string>
     <string name="s_import_bad">Nu e un fișier de setări Opensolr Keys. Nu s-a schimbat nimic.</string>
     <string name="s_backup_io">Fișierul nu a putut fi citit sau scris. Nu s-a schimbat nimic.</string>
+    <string name="s_codes">Copiază codurile din mesaje</string>
+    <string name="s_codes_hint">Codurile de login venite prin SMS, email sau WhatsApp sunt copiate imediat: le atingi pe bară ca să le lipești. Citite doar pe telefon.</string>
+    <string name="s_codes_needs">Pornește Opensolr Keys la Acces la notificări ca să prindă codurile.</string>
+    <string name="s_code_label">Cod</string>
+    <string name="s_codes_fill">Completează codurile singur</string>
+    <string name="s_codes_fill_hint">Codul prins e scris în câmpul de cod deschis (ce era acolo se șterge) și confirmat, ca și cum ai apăsa Enter.</string>
 </resources>

@@ -42,4 +42,10 @@
     <string name="s_import_done">已从文件加载设置。</string>
     <string name="s_import_bad">这不是 Opensolr Keys 设置文件。未做任何更改。</string>
     <string name="s_backup_io">无法读取或写入该文件。未做任何更改。</string>
+    <string name="s_codes">复制消息中的验证码</string>
+    <string name="s_codes_hint">通过短信、邮件或 WhatsApp 收到的登录验证码会立即复制：在栏中轻点即可粘贴。仅在手机上读取。</string>
+    <string name="s_codes_needs">请在通知使用权中开启 Opensolr Keys 以获取验证码。</string>
+    <string name="s_code_label">验证码</string>
+    <string name="s_codes_fill">自动填写验证码</string>
+    <string name="s_codes_fill_hint">获取的验证码会填入当前打开的验证码栏（原有内容会被替换）并确认，就像按下回车一样。</string>
 </resources>

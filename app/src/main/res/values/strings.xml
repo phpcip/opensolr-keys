@@ -42,4 +42,10 @@
     <string name="s_import_done">Settings loaded from the file.</string>
     <string name="s_import_bad">This is not an Opensolr Keys settings file. Nothing was changed.</string>
     <string name="s_backup_io">The file could not be read or written. Nothing was changed.</string>
+    <string name="s_codes">Copy codes from messages</string>
+    <string name="s_codes_hint">Login codes that arrive by SMS, email or WhatsApp are copied as they come: tap them on the bar to paste. Read on the phone only.</string>
+    <string name="s_codes_needs">Turn on Opensolr Keys under Notification access to catch the codes.</string>
+    <string name="s_code_label">Code</string>
+    <string name="s_codes_fill">Fill codes in by themselves</string>
+    <string name="s_codes_fill_hint">A caught code is typed into the code field that is open (whatever it held is replaced) and confirmed, as if you pressed Enter.</string>
 </resources>

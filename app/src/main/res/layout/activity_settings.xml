@@ -85,6 +85,11 @@
         <TextView android:id="@+id/volume_value" style="@style/SectionHint" />
         <SeekBar android:id="@+id/volume" style="@style/Slider" android:max="99" />
 
+        <Switch android:id="@+id/codes" style="@style/SwitchRow" android:text="@string/s_codes" />
+        <TextView android:id="@+id/codes_hint" style="@style/SectionHint" android:text="@string/s_codes_hint" />
+        <Switch android:id="@+id/codes_fill" style="@style/SwitchRow" android:text="@string/s_codes_fill" />
+        <TextView style="@style/SectionHint" android:text="@string/s_codes_fill_hint" />
+
         <Button
             android:id="@+id/btn_defaults"
             android:layout_width="match_parent"

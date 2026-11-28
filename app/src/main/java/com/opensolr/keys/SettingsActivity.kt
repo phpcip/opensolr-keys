@@ -95,6 +95,20 @@ class SettingsActivity : Activity() {
         haptic.setOnCheckedChangeListener { _, on -> if (!binding) prefs.haptic = on }
         val sound = findViewById<Switch>(R.id.sound)
         sound.setOnCheckedChangeListener { _, on -> if (!binding) prefs.sound = on }
+        // codes from messages: turned on, it asks the phone for access to notifications when it does not have it yet
+        findViewById<Switch>(R.id.codes).setOnCheckedChangeListener { sw, on ->
+            if (binding) return@setOnCheckedChangeListener
+            prefs.codes = on
+            if (on && !CodeListener.allowed(this)) runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        }
+        findViewById<Switch>(R.id.codes_fill).setOnCheckedChangeListener { _, on -> if (!binding) prefs.codesFill = on }
+        bindValues()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // back from the phone's settings: the switch shows whether codes are really caught
+        CodeListener.wake(this)
         bindValues()
     }
 
@@ -136,6 +150,11 @@ class SettingsActivity : Activity() {
         findViewById<Switch>(R.id.balloon_on).isChecked = prefs.balloonOn
         findViewById<Switch>(R.id.haptic).isChecked = prefs.haptic
         findViewById<Switch>(R.id.sound).isChecked = prefs.sound
+        val catching = prefs.codes && CodeListener.allowed(this)
+        findViewById<Switch>(R.id.codes).isChecked = catching
+        findViewById<Switch>(R.id.codes_fill).isChecked = prefs.codesFill
+        findViewById<Switch>(R.id.codes_fill).isEnabled = catching
+        findViewById<android.widget.TextView>(R.id.codes_hint).setText(if (prefs.codes && !catching) R.string.s_codes_needs else R.string.s_codes_hint)
         binding = false
     }
 

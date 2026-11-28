@@ -42,4 +42,10 @@
     <string name="s_import_done">Einstellungen aus der Datei geladen.</string>
     <string name="s_import_bad">Das ist keine Einstellungsdatei von Opensolr Keys. Es wurde nichts geändert.</string>
     <string name="s_backup_io">Die Datei konnte nicht gelesen oder geschrieben werden. Es wurde nichts geändert.</string>
+    <string name="s_codes">Codes aus Nachrichten kopieren</string>
+    <string name="s_codes_hint">Anmeldecodes per SMS, E-Mail oder WhatsApp werden sofort kopiert: in der Leiste antippen zum Einfügen. Nur auf dem Telefon gelesen.</string>
+    <string name="s_codes_needs">Aktiviere Opensolr Keys unter Benachrichtigungszugriff, damit die Codes erkannt werden.</string>
+    <string name="s_code_label">Code</string>
+    <string name="s_codes_fill">Codes selbst eintragen</string>
+    <string name="s_codes_fill_hint">Ein erkannter Code wird in das offene Codefeld geschrieben (der bisherige Inhalt wird ersetzt) und bestätigt, als hättest du Enter gedrückt.</string>
 </resources>

@@ -8,11 +8,11 @@ class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("keys", Context.MODE_PRIVATE)
 
     var sizePercent: Int
-        get() = sp.getInt("size", 88)
+        get() = sp.getInt("size", 100)
         set(v) = sp.edit().putInt("size", v).apply()
 
     var bottomOffsetDp: Int
-        get() = sp.getInt("offset", 0)
+        get() = sp.getInt("offset", 10)
         set(v) = sp.edit().putInt("offset", v).apply()
 
     /** Long-press delay in ms, 50..550 in steps of 50. */
@@ -26,7 +26,7 @@ class Prefs(ctx: Context) {
 
     /** How long the key balloon stays after the finger lifts, 10..110 ms. */
     var previewMs: Int
-        get() = sp.getInt("preview", 40)
+        get() = sp.getInt("preview", 20)
         set(v) = sp.edit().putInt("preview", v).apply()
 
     /** Key balloon size in percent, 80..180: bigger also lifts it higher above the key. */
@@ -47,6 +47,16 @@ class Prefs(ctx: Context) {
         get() = ((hapticStrength - 1) / 25).coerceIn(0, 3)
         set(v) { hapticStrength = v.coerceIn(0, 3) * 25 + 13 }
 
+    /** Login codes from SMS, email and chat notifications copied for the bar (needs the phone's notification access). */
+    var codes: Boolean
+        get() = sp.getBoolean("codes", true)
+        set(v) = sp.edit().putBoolean("codes", v).apply()
+
+    /** A caught code also typed into the open code field and confirmed with its Enter. */
+    var codesFill: Boolean
+        get() = sp.getBoolean("codes_fill", true)
+        set(v) = sp.edit().putBoolean("codes_fill", v).apply()
+
     var sound: Boolean
         get() = sp.getBoolean("sound", true)
         set(v) = sp.edit().putBoolean("sound", v).apply()
@@ -55,9 +65,9 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("volume", 15)
         set(v) = sp.edit().putInt("volume", v).apply()
 
-    /** Autocorrect languages; default = the system languages we have a dictionary for, else English. */
+    /** Autocorrect languages; by default every language there is a dictionary for (English and Romanian). */
     var langs: Set<String>
-        get() = sp.getStringSet("langs", null) ?: systemLangs()
+        get() = sp.getStringSet("langs", null) ?: SUPPORTED.toSet()
         set(v) = sp.edit().putStringSet("langs", v).apply()
 
     /** Words the user kept as typed; never corrected again. Editable in settings. */
@@ -68,7 +78,7 @@ class Prefs(ctx: Context) {
     /** Every setting back to its default; the words kept as typed stay. */
     fun restoreDefaults() {
         sp.edit().remove("size").remove("offset").remove("longpress").remove("preview").remove("balloon").remove("balloon_on").remove("haptic").remove("haptic_strength")
-            .remove("sound").remove("volume").remove("langs").apply()
+            .remove("sound").remove("volume").remove("langs").remove("codes").remove("codes_fill").apply()
     }
 
     /** Every emoji ever picked, the latest first; shown in the Recent tab of the picker. */
@@ -86,7 +96,7 @@ class Prefs(ctx: Context) {
         val o = org.json.JSONObject()
         o.put("size", sizePercent).put("offset", bottomOffsetDp).put("longpress", longPressMs).put("preview", previewMs)
             .put("balloon", balloonPercent).put("haptic_strength", hapticStrength).put("volume", volume)
-            .put("balloon_on", balloonOn).put("haptic", haptic).put("sound", sound)
+            .put("balloon_on", balloonOn).put("haptic", haptic).put("sound", sound).put("codes", codes).put("codes_fill", codesFill)
             .put("langs", org.json.JSONArray(langs.sorted()))
         o.put("learned", org.json.JSONArray(learned.sorted()))
         o.put("recent_emoji", org.json.JSONArray(recentEmoji))
@@ -140,19 +150,9 @@ class Prefs(ctx: Context) {
             "size" to 80..130, "offset" to 0..80, "longpress" to 50..550, "preview" to 10..110,
             "balloon" to 80..180, "haptic_strength" to 0..100, "volume" to 1..100
         )
-        private val BOOLS = listOf("balloon_on", "haptic", "sound")
+        private val BOOLS = listOf("balloon_on", "haptic", "sound", "codes", "codes_fill")
 
         val SUPPORTED = listOf("en", "ro")
 
-        fun systemLangs(): Set<String> {
-            val locales = Resources.getSystem().configuration.locales
-            val out = LinkedHashSet<String>()
-            for (i in 0 until locales.size()) {
-                val l = locales[i].language
-                if (l in SUPPORTED) out.add(l)
-            }
-            if (out.isEmpty()) out.add("en")
-            return out
-        }
     }
 }

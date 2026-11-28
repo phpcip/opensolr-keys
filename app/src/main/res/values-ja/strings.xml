@@ -42,4 +42,10 @@
     <string name="s_import_done">ファイルから設定を読み込みました。</string>
     <string name="s_import_bad">Opensolr Keys の設定ファイルではありません。何も変更されていません。</string>
     <string name="s_backup_io">ファイルを読み書きできませんでした。何も変更されていません。</string>
+    <string name="s_codes">メッセージのコードをコピー</string>
+    <string name="s_codes_hint">SMS、メール、WhatsAppで届いたログインコードをすぐにコピーします。バーでタップして貼り付け。読み取りは端末内のみ。</string>
+    <string name="s_codes_needs">コードを取得するには、通知へのアクセスでOpensolr Keysをオンにしてください。</string>
+    <string name="s_code_label">コード</string>
+    <string name="s_codes_fill">コードを自動入力</string>
+    <string name="s_codes_fill_hint">取得したコードを開いているコード欄に入力し（既存の内容は置き換え）、Enterを押したように確定します。</string>
 </resources>

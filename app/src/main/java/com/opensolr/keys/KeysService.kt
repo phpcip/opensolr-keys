@@ -175,9 +175,11 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         d = resources.displayMetrics.density
         getSharedPreferences("keys", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.addPrimaryClipChangedListener(onClipChange) }
+        Codes.listener = { fillCode(it) }
     }
 
     override fun onDestroy() {
+        if (Codes.listener != null) Codes.listener = null
         getSharedPreferences("keys", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.removePrimaryClipChangedListener(onClipChange) }
         feedback.release()
@@ -303,6 +305,40 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (!restarting) kb.shift = KeyboardView.Shift.OFF
         updateShift()
         updateBar()
+        // a code that came in the last minutes goes into a code field the moment it opens
+        Codes.fresh()?.let { c -> root.post { fillCode(c) } }
+        CodeListener.wake(this)
+    }
+
+    /**
+     * A login code caught from a message: typed into the field that is open when it is an empty code field (digits only,
+     * or a field whose hint says code / PIN / OTP), then confirmed the way the field's own Enter key would.
+     */
+    private fun fillCode(code: String) {
+        if (!prefs.codes || !prefs.codesFill) return
+        val info = currentInputEditorInfo ?: return
+        val ic = currentInputConnection ?: return
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val digitsOnly = cls == InputType.TYPE_CLASS_NUMBER && (info.inputType and (InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL)) == 0
+        val hint = listOfNotNull(info.hintText, info.label).joinToString(" ")
+        val saysCode = Regex("(code|cod\\b|codul|otp|\\bpin\\b|verif|passcode|código|codice|验证码|認証)", RegexOption.IGNORE_CASE).containsMatchIn(hint)
+        if (!digitsOnly && !saysCode) return
+        if (cls == InputType.TYPE_CLASS_NUMBER && !code.all { it.isDigit() }) return
+        // whatever the code field holds (an older code, a half-typed one) gives way to the new code
+        val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
+        val after = ic.getTextAfterCursor(64, 0)?.toString() ?: ""
+        val there = before + after
+        if (there == code) return
+        Codes.used()
+        ic.beginBatchEdit()
+        if (there.isNotEmpty()) ic.deleteSurroundingText(before.length, after.length)
+        ic.commitText(code, 1)
+        ic.endBatchEdit()
+        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(action)
+        }
+        afterChar()
     }
 
     /** The system draws its own back/switcher strip inside our window; we draw our own hide key instead. */
