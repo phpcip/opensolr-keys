@@ -2,7 +2,7 @@ package com.opensolr.keys
 
 enum class KType { CHAR, SHIFT, DELETE, MODE, EMOJI, SPACE, ENTER }
 
-class Key(val type: KType, val text: String = "", val label: String = text, val weight: Float = 1f, val special: Boolean = false, val heightScale: Float = 1f) {
+class Key(val type: KType, val text: String = "", val label: String = text, val weight: Float = 1f, val special: Boolean = false, val heightScale: Float = 1f, val round: Boolean = false) {
     var x = 0f; var y = 0f; var w = 0f; var h = 0f
     fun hit(px: Float, py: Float) = px >= x && px < x + w && py >= y && py < y + h
 }
@@ -91,6 +91,7 @@ object Layouts {
         Key(KType.MODE, modeLabel, weight = 1.1f, heightScale = 1.3f),
         Key(KType.SPACE, " ", "space", weight = 0f),
         Key(KType.CHAR, ".", weight = 0.85f, special = true),
-        Key(KType.ENTER, "\n", "return", weight = 1.1f)
+        // return is a small disc low in its slot, well away from delete right above it
+        Key(KType.ENTER, "\n", "return", weight = 1.1f, round = true)
     )
 }

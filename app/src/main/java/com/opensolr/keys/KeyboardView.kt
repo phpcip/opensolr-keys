@@ -150,6 +150,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     val fixed = row.filter { it.weight > 0f }.sumOf { (it.weight * unit).toDouble() }.toFloat()
                     val spaceW = w - 2 * side - fixed - (row.size - 1) * gap
                     for (k in row) { k.x = x; k.w = if (k.weight > 0f) k.weight * unit else spaceW; x += k.w + gap }
+                    for (k in row) if (k.round) {
+                        val dia = min(k.w * 0.9f, keyH * 0.85f)
+                        k.x += (k.w - dia) / 2; k.y += k.h - dia; k.w = dia; k.h = dia
+                    }
                 }
                 r == last - 1 -> {
                     val first = row.first(); val lastK = row.last()
@@ -200,6 +204,15 @@ class KeyboardView(ctx: Context) : View(ctx) {
         if (k.type == KType.SHIFT && shift != Shift.OFF) color = Color.WHITE
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
+        if (k.type == KType.ENTER && k.round) {
+            val r = k.w / 2; val cx = k.x + r; val cy = k.y + r
+            fill.color = colorShadow
+            c.drawCircle(cx, cy + 1.5f * d, r, fill)
+            fill.color = if (pressed) colorKey else colorHighlight
+            c.drawCircle(cx, cy, r, fill)
+            drawReturn(c, cx, cy, if (pressed) colorText else Color.WHITE)
+            return
+        }
         if (k.type == KType.ENTER) {
             // The same rounded key as the others, filling its slot, in blue with the white return arrow
             rect.set(k.x, k.y + 1.5f * d, k.x + k.w, k.y + k.h + 1.5f * d)
