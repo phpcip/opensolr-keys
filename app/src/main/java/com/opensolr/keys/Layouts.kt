@@ -90,8 +90,8 @@ object Layouts {
     private fun bottom(modeLabel: String) = listOf(
         Key(KType.MODE, modeLabel, weight = 1.1f, heightScale = 1.3f),
         Key(KType.SPACE, " ", "space", weight = 0f),
-        Key(KType.CHAR, ".", weight = 0.85f, special = true),
-        // return is a small disc low in its slot, well away from delete right above it
+        Key(KType.CHAR, ".", weight = 0.95f, special = true),
+        // return is a small send arrow in the middle of its slot, away from delete right above it
         Key(KType.ENTER, "\n", "return", weight = 1.1f, round = true)
     )
 }

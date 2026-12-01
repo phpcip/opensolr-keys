@@ -152,7 +152,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     for (k in row) { k.x = x; k.w = if (k.weight > 0f) k.weight * unit else spaceW; x += k.w + gap }
                     for (k in row) if (k.round) {
                         val dia = min(k.w * 0.9f, keyH * 0.85f)
-                        k.x += (k.w - dia) / 2; k.y += k.h - dia; k.w = dia; k.h = dia
+                        k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
                     }
                 }
                 r == last - 1 -> {
@@ -205,12 +205,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
         if (k.type == KType.ENTER && k.round) {
-            val r = k.w / 2; val cx = k.x + r; val cy = k.y + r
-            fill.color = colorShadow
-            c.drawCircle(cx, cy + 1.5f * d, r, fill)
-            fill.color = if (pressed) colorKey else colorHighlight
-            c.drawCircle(cx, cy, r, fill)
-            drawReturn(c, cx, cy, if (pressed) colorText else Color.WHITE)
+            drawSend(c, k.x + k.w / 2, k.y + k.h / 2, k.w * 0.6f, pressed)
             return
         }
         if (k.type == KType.ENTER) {
@@ -288,6 +283,19 @@ class KeyboardView(ctx: Context) : View(ctx) {
         path.reset()
         path.moveTo(cx - s * 0.3f, cy - s * 0.5f); path.lineTo(cx - s, cy + s * 0.2f); path.lineTo(cx - s * 0.3f, cy + s * 0.9f)
         c.drawPath(path, stroke)
+    }
+
+    /** The send arrow: a light blue dart with a dark outline and a short line in from its notch. */
+    private fun drawSend(c: Canvas, cx: Float, cy: Float, s: Float, pressed: Boolean) {
+        val edge = Color.parseColor("#2049A6")
+        path.reset()
+        path.moveTo(cx - 0.37f * s, cy - 0.36f * s); path.lineTo(cx + 0.37f * s, cy)
+        path.lineTo(cx - 0.37f * s, cy + 0.36f * s); path.lineTo(cx - 0.24f * s, cy); path.close()
+        fill.color = if (pressed) edge else Color.parseColor("#5E98F0")
+        c.drawPath(path, fill)
+        stroke.color = edge; stroke.strokeWidth = 0.08f * s
+        c.drawPath(path, stroke)
+        c.drawLine(cx - 0.24f * s, cy, cx - 0.04f * s, cy, stroke)
     }
 
     private fun drawDelete(c: Canvas, cx: Float, cy: Float, ink: Int) {
