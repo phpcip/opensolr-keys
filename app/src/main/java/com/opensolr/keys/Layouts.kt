@@ -92,6 +92,6 @@ object Layouts {
         Key(KType.SPACE, " ", "space", weight = 0f),
         Key(KType.CHAR, ".", weight = 0.95f, special = true),
         // return is a send arrow in a circle in the middle of its slot; only a touch on the circle types it
-        Key(KType.ENTER, "\n", "return", weight = 1.1f, round = true)
+        Key(KType.ENTER, "\n", "return", weight = 1.35f, round = true)
     )
 }

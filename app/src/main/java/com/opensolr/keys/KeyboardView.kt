@@ -151,7 +151,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     val spaceW = w - 2 * side - fixed - (row.size - 1) * gap
                     for (k in row) { k.x = x; k.w = if (k.weight > 0f) k.weight * unit else spaceW; x += k.w + gap }
                     for (k in row) if (k.round) {
-                        val dia = min(k.w * 0.92f, keyH * 0.92f)
+                        val dia = min(k.w * 0.95f, keyH * 1.05f)
                         k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
                     }
                 }
