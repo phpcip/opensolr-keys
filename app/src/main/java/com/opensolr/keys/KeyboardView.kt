@@ -207,6 +207,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         if (k.type == KType.ENTER && k.round) {
             fill.color = Color.parseColor(if (pressed) "#A9C3EE" else "#C9DAF5")
             c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2, fill)
+            stroke.color = Color.parseColor("#9DB4DC"); stroke.strokeWidth = 1f * d
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2 - 0.5f * d, stroke)
             drawSend(c, k.x + k.w / 2 + k.w * 0.03f, k.y + k.h / 2, k.w * 0.62f, pressed)
             return
         }
@@ -287,13 +289,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
         c.drawPath(path, stroke)
     }
 
-    /** The send arrow: a light blue dart with a dark outline and a short line in from its notch, inside its blue circle. */
+    /** The send arrow: a white dart with a black outline and a short line in from its notch, inside its blue circle. */
     private fun drawSend(c: Canvas, cx: Float, cy: Float, s: Float, pressed: Boolean) {
-        val edge = Color.parseColor("#2049A6")
+        val edge = Color.BLACK
         path.reset()
         path.moveTo(cx - 0.37f * s, cy - 0.36f * s); path.lineTo(cx + 0.37f * s, cy)
         path.lineTo(cx - 0.37f * s, cy + 0.36f * s); path.lineTo(cx - 0.24f * s, cy); path.close()
-        fill.color = if (pressed) edge else Color.parseColor("#5E98F0")
+        fill.color = if (pressed) edge else Color.WHITE
         c.drawPath(path, fill)
         stroke.color = edge; stroke.strokeWidth = 0.08f * s
         c.drawPath(path, stroke)
