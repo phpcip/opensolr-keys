@@ -151,7 +151,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     val spaceW = w - 2 * side - fixed - (row.size - 1) * gap
                     for (k in row) { k.x = x; k.w = if (k.weight > 0f) k.weight * unit else spaceW; x += k.w + gap }
                     for (k in row) if (k.round) {
-                        val dia = min(k.w * 0.9f, keyH * 0.85f)
+                        val dia = min(k.w * 0.8f, keyH * 0.78f)
                         k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
                     }
                 }
@@ -205,7 +205,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
         if (k.type == KType.ENTER && k.round) {
-            drawSend(c, k.x + k.w / 2, k.y + k.h / 2, k.w * 0.6f, pressed)
+            fill.color = Color.parseColor(if (pressed) "#A9C3EE" else "#C9DAF5")
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2, fill)
+            drawSend(c, k.x + k.w / 2 + k.w * 0.03f, k.y + k.h / 2, k.w * 0.62f, pressed)
             return
         }
         if (k.type == KType.ENTER) {
@@ -285,7 +287,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         c.drawPath(path, stroke)
     }
 
-    /** The send arrow: a light blue dart with a dark outline and a short line in from its notch. */
+    /** The send arrow: a light blue dart with a dark outline and a short line in from its notch, inside its blue circle. */
     private fun drawSend(c: Canvas, cx: Float, cy: Float, s: Float, pressed: Boolean) {
         val edge = Color.parseColor("#2049A6")
         path.reset()
@@ -335,6 +337,17 @@ class KeyboardView(ctx: Context) : View(ctx) {
             val dy = when { y < k.y -> k.y - y; y > k.y + k.h -> y - k.y - k.h; else -> 0f }
             val dist = dx * dx + dy * dy
             if (dist < bestD) { bestD = dist; best = k }
+        }
+        // return is typed only by a touch on its circle: the space around it, under delete, belongs to the other keys
+        if (best != null && best.round && bestD > 0f) {
+            best = null; bestD = Float.MAX_VALUE
+            for (k in keys) {
+                if (k.round) continue
+                val dx = when { x < k.x -> k.x - x; x > k.x + k.w -> x - k.x - k.w; else -> 0f }
+                val dy = when { y < k.y -> k.y - y; y > k.y + k.h -> y - k.y - k.h; else -> 0f }
+                val dist = dx * dx + dy * dy
+                if (dist < bestD) { bestD = dist; best = k }
+            }
         }
         val geometric = best ?: return null
         val p = nextLetter ?: return geometric
