@@ -116,6 +116,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private companion object {
         /** Word suggestions on the bar at once. */
         const val WORD_CHIPS = 3
+        val FIX_RED = Color.parseColor("#FF1F1F")
+        val FIX_RED_EDGE = Color.parseColor("#B30000")
     }
     private lateinit var prefs: Prefs
     private lateinit var feedback: Feedback
@@ -921,15 +923,16 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** The pending correction: tap applies it, the × keeps the typed word and remembers it. */
     private fun correctionChip(label: String, onApply: () -> Unit, onDismiss: () -> Unit): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.background = GradientDrawable().apply { cornerRadius = 5 * d; setColor(kb.colorKey) }
+        // the word the space key is about to write instead: loud red, so nobody misses it
+        row.background = GradientDrawable().apply { cornerRadius = 5 * d; setColor(FIX_RED); setStroke((1.5f * d).roundToInt(), FIX_RED_EDGE) }
         row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (30 * d).roundToInt()).apply { marginEnd = (6 * d).toInt() }
         val t = TextView(this).apply {
-            text = label; textSize = 17f; gravity = Gravity.CENTER; setTextColor(kb.colorText); typeface = Typeface.SANS_SERIF
+            text = label; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             setPadding((12 * d).toInt(), 0, (8 * d).toInt(), 0)
             setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onApply() }
         }
         val x = TextView(this).apply {
-            text = "×"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(kb.colorText); typeface = Typeface.SANS_SERIF
+            text = "×"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             setPadding((8 * d).toInt(), 0, (12 * d).toInt(), 0)
             setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onDismiss() }
         }
