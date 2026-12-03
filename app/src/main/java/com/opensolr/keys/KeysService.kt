@@ -222,6 +222,10 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         }
     }
 
+    // the extracted text box over the whole screen is for small phones turned sideways; a large screen keeps the app in view
+    override fun onEvaluateFullscreenMode(): Boolean =
+        resources.configuration.smallestScreenWidthDp < 600 && super.onEvaluateFullscreenMode()
+
     override fun onCreateInputView(): View {
         kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent }
         feedback.view = kb
@@ -371,7 +375,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val decor = window?.window?.decorView as? ViewGroup ?: return
         for (i in 0 until decor.childCount) {
             val v = decor.getChildAt(i)
-            if (v !== root.parent && v.javaClass.name.contains("NavigationBar")) v.visibility = View.GONE
+            // the system's own bar, and the dark band some phones paint under the gesture bar (Samsung, unfolded), go: the strip is ours
+            if (v !== root.parent && (v.javaClass.name.contains("NavigationBar") || v.id == android.R.id.navigationBarBackground)) v.visibility = View.GONE
         }
     }
 
