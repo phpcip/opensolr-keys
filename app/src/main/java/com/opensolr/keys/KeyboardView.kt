@@ -39,7 +39,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     var enterLabel = "return"
         set(v) { if (v != field) baseDirty = true; field = v; invalidate() }
     var mode = Mode.LETTERS
-        set(v) { field = v; rows = Layouts.rows(v); keys = rows.flatten(); layoutKeys(width); baseDirty = true; invalidate() }
+        set(v) { field = v; rows = Layouts.rows(v); keys = rows.flatten(); splitRows = false; layoutKeys(width); baseDirty = true; invalidate() }
     var longPressMs = 300L
     /** Likelihood of each letter a..z coming next in the word being typed; null when unknown. Set by the service. */
     @Volatile var nextLetter: FloatArray? = null
@@ -73,6 +73,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private var rows: List<List<Key>> = Layouts.rows(Mode.LETTERS)
     private var keys: List<Key> = rows.flatten()
+    /** On a large screen (an unfolded phone, a tablet) the keys are split in two halves, as the Samsung keyboard does there. */
+    private var split = false
+    private var splitRows = false
 
     private val gap = 3 * d
     private val rowGap = 8 * d
@@ -137,8 +140,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
         baseDirty = true
         if (wInt == 0) return
         val w = wInt.toFloat()
-        unit = (w - 2 * side - 9 * gap) / 10f
         keyH = 48 * d * sizePercent / 100f
+        split = !mode.pad && resources.configuration.smallestScreenWidthDp >= SPLIT_MIN_DP
+        if (split != splitRows) { rows = Layouts.rows(mode, split); keys = rows.flatten(); splitRows = split }
+        if (split) { layoutSplit(w); return }
+        unit = (w - 2 * side - 9 * gap) / 10f
         var y = topPad
         val last = rows.size - 1
         for ((r, row) in rows.withIndex()) {
@@ -192,6 +198,56 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
         // keep the system back gesture off every key
         systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, wInt, y.roundToInt()))
+    }
+
+    /**
+     * The split keyboard, laid out as the Samsung keyboard's: each half is half of a real staggered keyboard (1-5, q-t,
+     * a-g a half key in, shift and z-v; 6-0 and y-p a half key in, h-l and b-m a key in, delete), a space bar in each
+     * half, wide margins at the sides and an empty middle.
+     */
+    private fun layoutSplit(w: Float) {
+        unit = min(48 * d * sizePercent / 100f, 0.4f * w / (5.5f * (1 + SPLIT_GAP) - SPLIT_GAP))
+        val g = unit * SPLIT_GAP
+        val p = unit + g
+        val half = 5.5f * p - g
+        val wide = 1.5f * p - g
+        val left = (w - 2 * half) * 0.22f
+        val right = w - left - half
+        fun run(ks: List<Key>, x0: Float) { var x = x0; for (k in ks) { k.x = x; k.w = unit; x += p } }
+        var y = topPad
+        val last = rows.size - 1
+        for ((r, row) in rows.withIndex()) {
+            val rh = keyH * (row.firstOrNull()?.heightScale ?: 1f)
+            for (k in row) { k.y = y; k.h = rh }
+            val spaceAt = row.indexOfFirst { it.type == KType.SPACE }
+            val cut = if (spaceAt >= 0) spaceAt + 1 else (row.size + 1) / 2
+            val l = row.subList(0, cut); val rt = row.subList(cut, row.size)
+            when {
+                r == last -> {
+                    l[0].x = left; l[0].w = wide
+                    var x = left + wide + g
+                    for (k in l.drop(1)) { k.x = x; k.w = left + half - x }
+                    // right half: its keys from the right edge in, the space bar takes what is left
+                    var end = right + half
+                    for (k in rt.drop(1).reversed()) { k.w = if (k.round) wide else unit * k.weight; k.x = end - k.w; end = k.x - g }
+                    rt[0].x = right; rt[0].w = end - right
+                }
+                r == last - 1 -> {
+                    l[0].x = left; l[0].w = wide
+                    run(l.drop(1), left + 1.5f * p)
+                    run(rt.dropLast(1), right + p)
+                    rt.last().x = right + 4 * p; rt.last().w = half - 4 * p
+                }
+                r == last - 2 -> { run(l, left + 0.5f * p); run(rt, right + p) }
+                else -> { run(l, left); run(rt, right + 0.5f * p) }
+            }
+            for (k in row) if (k.round) {
+                val dia = min(k.w * 0.95f, keyH * 1.05f)
+                k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
+            }
+            y += rh + rowGap
+        }
+        systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, w.roundToInt(), y.roundToInt()))
     }
 
     /**
@@ -367,6 +423,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
             val dist = dx * dx + dy * dy
             if (dist < bestD) { bestD = dist; best = k }
         }
+        // split: a touch in the empty middle or the margins types nothing
+        if (split && bestD > unit * unit * 0.36f) return null
         // return is typed only by a touch on its circle: the space around it, under delete, belongs to the other keys
         if (best != null && best.round && bestD > 0f) {
             best = null; bestD = Float.MAX_VALUE
@@ -560,6 +618,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
         /** Every letter keeps some chance, so an unexpected letter is still typed from its own key. */
         const val LIKELY_FLOOR = 0.03f
         /** Letter keys of the nine-key row and of the row between shift and delete, against the keys of a full row. */
+        /** Screens at least this wide on their short side get the split keyboard. */
+        const val SPLIT_MIN_DP = 600
+        /** The gap between split keys, as a share of a key's width (the Samsung keyboard's). */
+        const val SPLIT_GAP = 0.24f
         const val WIDE_MIDDLE = 1.07f
         const val WIDE_LOWER = 1.04f
         /** Touch noise: a contact this soon after another, this close to it (in key sizes), is the same touch. */

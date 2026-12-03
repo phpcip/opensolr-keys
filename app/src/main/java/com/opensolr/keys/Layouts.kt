@@ -47,6 +47,15 @@ object Accents {
 object Layouts {
     private fun chars(s: String) = s.map { Key(KType.CHAR, it.toString()) }
 
+    /** The rows for [mode]; [split] gives the bottom row a space bar in each half. */
+    fun rows(mode: Mode, split: Boolean): List<List<Key>> =
+        if (!split || mode.pad) rows(mode) else rows(mode).let { r -> r.dropLast(1) + listOf(splitBottom(r.last())) }
+
+    private fun splitBottom(row: List<Key>): List<Key> {
+        val i = row.indexOfFirst { it.type == KType.SPACE }
+        return row.subList(0, i + 1) + Key(KType.SPACE, " ", "space", weight = 0f) + row.subList(i + 1, row.size)
+    }
+
     fun rows(mode: Mode): List<List<Key>> = when (mode) {
         Mode.LETTERS -> listOf(
             chars("1234567890"),
