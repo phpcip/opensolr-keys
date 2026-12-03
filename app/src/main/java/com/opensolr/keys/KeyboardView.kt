@@ -18,6 +18,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The keys, drawn to match the iOS keyboard: big rounded keys, bottom shadow line, preview balloon. */
+// the round return key's colours, read once
+private val ReturnPressed = Color.parseColor("#A9C3EE")
+private val ReturnFill = Color.parseColor("#C9DAF5")
+private val ReturnRim = Color.parseColor("#9DB4DC")
+
 class KeyboardView(ctx: Context) : View(ctx) {
     interface Listener {
         fun onKey(key: Key, text: String?)
@@ -32,9 +37,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
     var sizePercent = 100
         set(v) { field = v; requestLayout() }
     var enterLabel = "return"
-        set(v) { field = v; invalidate() }
+        set(v) { if (v != field) baseDirty = true; field = v; invalidate() }
     var mode = Mode.LETTERS
-        set(v) { field = v; rows = Layouts.rows(v); keys = rows.flatten(); layoutKeys(width); invalidate() }
+        set(v) { field = v; rows = Layouts.rows(v); keys = rows.flatten(); layoutKeys(width); baseDirty = true; invalidate() }
     var longPressMs = 300L
     /** Likelihood of each letter a..z coming next in the word being typed; null when unknown. Set by the service. */
     @Volatile var nextLetter: FloatArray? = null
@@ -43,7 +48,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     var balloonPercent = 100
     var balloonOn = true
     var shift = Shift.OFF
-        set(v) { field = v; invalidate() }
+        set(v) { if (v != field) { baseDirty = true; invalidate() }; field = v }
 
     // always the light iOS look: white keys, whatever the system theme
     private val dark = false
@@ -126,9 +131,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), keyboardHeight())
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = layoutKeys(w)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { baseDirty = true; layoutKeys(w) }
 
     private fun layoutKeys(wInt: Int) {
+        baseDirty = true
         if (wInt == 0) return
         val w = wInt.toFloat()
         unit = (w - 2 * side - 9 * gap) / 10f
@@ -188,9 +194,31 @@ class KeyboardView(ctx: Context) : View(ctx) {
         systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, wInt, y.roundToInt()))
     }
 
+    /**
+     * The keys at rest, drawn once into a layer the GPU keeps: a press draws only the pressed key over it. The layer is
+     * drawn again only when the keys change (shift, letters or digits, size, the return key's label).
+     */
+    private val base: android.graphics.RenderNode? =
+        if (android.os.Build.VERSION.SDK_INT >= 29) android.graphics.RenderNode("keys").apply { setUseCompositingLayer(true, null) } else null
+    private var baseDirty = true
+
     override fun onDraw(c: Canvas) {
-        c.drawColor(colorBg)
-        for (k in keys) drawKey(c, k)
+        val node = base
+        if (node == null || !c.isHardwareAccelerated) {
+            c.drawColor(colorBg)
+            for (k in keys) drawKey(c, k)
+            return
+        }
+        if (baseDirty || node.width != width || node.height != height) {
+            node.setPosition(0, 0, width, height)
+            val rc = node.beginRecording(width, height)
+            rc.drawColor(colorBg)
+            for (k in keys) drawKey(rc, k, false)
+            node.endRecording()
+            baseDirty = false
+        }
+        c.drawRenderNode(node)
+        pressedKey?.let { drawKey(c, it, true) }
     }
 
     private fun isSpecial(k: Key) = k.special || when (k.type) {
@@ -198,16 +226,15 @@ class KeyboardView(ctx: Context) : View(ctx) {
         else -> true
     }
 
-    private fun drawKey(c: Canvas, k: Key) {
-        val pressed = k === pressedKey
+    private fun drawKey(c: Canvas, k: Key, pressed: Boolean = k === pressedKey) {
         var color = if (isSpecial(k)) colorSpecial else colorKey
         if (k.type == KType.SHIFT && shift != Shift.OFF) color = Color.WHITE
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
         if (k.type == KType.ENTER && k.round) {
-            fill.color = Color.parseColor(if (pressed) "#A9C3EE" else "#C9DAF5")
+            fill.color = if (pressed) ReturnPressed else ReturnFill
             c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2, fill)
-            stroke.color = Color.parseColor("#9DB4DC"); stroke.strokeWidth = 1f * d
+            stroke.color = ReturnRim; stroke.strokeWidth = 1f * d
             c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2 - 0.5f * d, stroke)
             drawSend(c, k.x + k.w / 2 + k.w * 0.03f, k.y + k.h / 2, k.w * 0.62f, pressed)
             return
@@ -547,6 +574,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         private var shown = false
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = keyFace }
+        private val shape = Path()
+        private var shapeW = -1f; private var shapeH = -1f; private var shapeKey = -1f; private var shapeStem = -1f
         fun set(l: String, w: Float, stem: Float, f: Float, x: Float, y: Float, pw: Float, ph: Float) {
             label = l; keyW = w; stemH = stem; fontPx = f; left = x; top0 = y; bw = pw; bh = ph; shown = true
         }
@@ -557,6 +586,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
             val w = bw; val h = bh
             val top = 0f; val bodyBottom = h - stemH
             val r = 8 * d
+            // the outline is made once per size: the same outline drawn again is drawn from what the GPU already has
+            val path = shape
+            if (w != shapeW || h != shapeH || keyW != shapeKey || stemH != shapeStem) {
+            shapeW = w; shapeH = h; shapeKey = keyW; shapeStem = stemH
             path.reset()
             path.moveTo(r, top); path.lineTo(w - r, top); path.quadTo(w, top, w, top + r)
             path.lineTo(w, bodyBottom - r); path.quadTo(w, bodyBottom, w - r, bodyBottom)
@@ -567,6 +600,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             path.lineTo(kx0, bodyBottom + r); path.quadTo(kx0, bodyBottom, kx0 - r, bodyBottom)
             path.lineTo(r, bodyBottom); path.quadTo(0f, bodyBottom, 0f, bodyBottom - r)
             path.lineTo(0f, top + r); path.quadTo(0f, top, r, top); path.close()
+            }
             p.color = colorKey; p.style = Paint.Style.FILL
             c.drawPath(path, p)
             p.color = colorBorder; p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * d

@@ -194,7 +194,8 @@ object Dictionary {
             starts.add(words.size)
             model = Model(words, freq, pairsTable, keys.toTypedArray(), starts.toIntArray(), members, sums.toIntArray())
             loadedLangs = langs
-            memoKey = null; completeKey = null
+            // answers kept from the old tables are dropped: each memo holds the tables it came from
+            chosen = null; completed = null
             loading = false
         }
     }
@@ -216,6 +217,17 @@ object Dictionary {
         val m = model ?: return null
         val pre = strip(prefix.lowercase())
         if (pre.isEmpty() || pre.any { it !in 'a'..'z' }) return null
+        val known = synchronized(lettersOf) {
+            if (lettersModel !== m) { lettersOf.clear(); lettersModel = m }
+            lettersOf[pre]
+        }
+        if (known != null) return if (known === NONE) null else known
+        val v = lettersFor(m, pre)
+        synchronized(lettersOf) { if (lettersModel === m) lettersOf[pre] = v ?: NONE }
+        return v
+    }
+
+    private fun lettersFor(m: Model, pre: String): FloatArray? {
         var lo = 0; var hi = m.plainKeys.size
         while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[mid] < pre) lo = mid + 1 else hi = mid }
         val out = FloatArray(26)
@@ -284,16 +296,18 @@ object Dictionary {
         return m.family(strip(lw)).firstOrNull() ?: lw
     }
 
-    @Volatile private var memoKey: String? = null
-    @Volatile private var memoValue: String? = null
+    /** The last answer, its question and the tables it came from, kept together: the bar's thread and the keys' never mix two. */
+    private class Memo<T>(val model: Any?, val key: String, val value: T)
+    @Volatile private var chosen: Memo<String?>? = null
 
     fun choose(prev: String?, typed: String, next: String?, revising: Boolean = false): String? {
         // the bar and the space key ask about the same word one after the other
         if (next != null || revising) return pick(prev, typed, next, revising)
         val key = (prev ?: "") + "\u0001" + typed
-        if (key == memoKey) return memoValue
+        val m = model
+        chosen?.let { if (it.key == key && it.model === m) return it.value }
         val v = pick(prev, typed, null, false)
-        memoValue = v; memoKey = key
+        chosen = Memo(m, key, v)
         return v
     }
 
@@ -490,8 +504,20 @@ object Dictionary {
         }
     }
 
-    @Volatile private var completeKey: String? = null
-    @Volatile private var completeValue: List<String> = emptyList()
+    @Volatile private var completed: Memo<List<String>>? = null
+
+    /** The commonest families under each prefix met so far (the scan over thousands of words is done once per prefix and tables). */
+    private val familiesOf = object : java.util.LinkedHashMap<String, IntArray>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, IntArray>?) = size > 512
+    }
+    @Volatile private var familiesModel: Any? = null
+
+    /** How likely each next letter is, per prefix met so far; worked out once per prefix and tables. */
+    private val lettersOf = object : java.util.LinkedHashMap<String, FloatArray>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) = size > 512
+    }
+    @Volatile private var lettersModel: Any? = null
+    private val NONE = FloatArray(0)
 
     /**
      * The words [typed] is the start of, the likeliest after [prev] first, in the typed capitalization.
@@ -503,22 +529,13 @@ object Dictionary {
         val lw = typed.lowercase()
         if (!lw.all { it.isLetter() || it == '\'' }) return emptyList()
         val key = (prev ?: "") + "\u0001" + typed + "\u0001" + limit
-        if (key == completeKey) return completeValue
+        completed?.let { if (it.key == key && it.model === m) return it.value }
         val pre = strip(lw)
-        var lo = 0; var hi = m.plainKeys.size
-        while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[mid] < pre) lo = mid + 1 else hi = mid }
-        // the commonest families with this prefix, kept in a small sorted list
-        val top = IntArray(POOL); var size = 0
-        var k = lo
-        while (k < m.plainKeys.size && m.plainKeys[k].startsWith(pre)) {
-            val f = m.plainFreq[k]
-            if (m.plainKeys[k].length > pre.length && f >= MIN_FIX_FREQ && (size < POOL || f > m.plainFreq[top[size - 1]])) {
-                var at = if (size < POOL) size++ else size - 1
-                while (at > 0 && m.plainFreq[top[at - 1]] < f) { top[at] = top[at - 1]; at-- }
-                top[at] = k
-            }
-            k++
-        }
+        val top = synchronized(familiesOf) {
+            if (familiesModel !== m) { familiesOf.clear(); familiesModel = m }
+            familiesOf[pre]
+        } ?: topFamilies(m, pre).also { t -> synchronized(familiesOf) { if (familiesModel === m) familiesOf[pre] = t } }
+        val size = top.size
         val p = prev?.lowercase()
         val scored = ArrayList<Pair<String, Double>>(size)
         for (t in 0 until size) {
@@ -535,8 +552,26 @@ object Dictionary {
         }
         scored.sortByDescending { it.second }
         val out = scored.take(limit).map { recase(typed, it.first) }
-        completeValue = out; completeKey = key
+        completed = Memo(m, key, out)
         return out
+    }
+
+    /** The commonest families with this prefix, most common first: one pass over the words sharing it, found by a binary search. */
+    private fun topFamilies(m: Model, pre: String): IntArray {
+        var lo = 0; var hi = m.plainKeys.size
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[mid] < pre) lo = mid + 1 else hi = mid }
+        val top = IntArray(POOL); var size = 0
+        var k = lo
+        while (k < m.plainKeys.size && m.plainKeys[k].startsWith(pre)) {
+            val f = m.plainFreq[k]
+            if (m.plainKeys[k].length > pre.length && f >= MIN_FIX_FREQ && (size < POOL || f > m.plainFreq[top[size - 1]])) {
+                var at = if (size < POOL) size++ else size - 1
+                while (at > 0 && m.plainFreq[top[at - 1]] < f) { top[at] = top[at - 1]; at-- }
+                top[at] = k
+            }
+            k++
+        }
+        return top.copyOf(size)
     }
 
     private const val POOL = 24
