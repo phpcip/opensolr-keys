@@ -174,6 +174,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** Counts the bars asked for: an answer for an older one is dropped. */
     @Volatile private var barGen = 0
     private var barQueued = false
+    /** The bar's work runs on the main thread itself, never on a view that a fold or a turn of the screen may replace. */
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val barNow = Runnable { barQueued = false; buildBar() }
     /** The selection as the editor last reported it: the selected text is asked for only when there is one. */
     private var selStart = -1
@@ -202,6 +204,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
     override fun onDestroy() {
         if (Codes.listener != null) Codes.listener = null
+        main.removeCallbacksAndMessages(null)
         words.shutdownNow()
         getSharedPreferences("keys", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.removePrimaryClipChangedListener(onClipChange) }
@@ -227,6 +230,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         resources.configuration.smallestScreenWidthDp < 600 && super.onEvaluateFullscreenMode()
 
     override fun onCreateInputView(): View {
+        main.removeCallbacks(barNow)
+        barQueued = false
+        barGen++
         kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent }
         feedback.view = kb
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(kb.colorBg) }
@@ -629,7 +635,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private fun updateBar() {
         if (barQueued) return
         barQueued = true
-        bar.post(barNow)
+        main.post(barNow)
     }
 
     private fun buildBar() {
@@ -815,7 +821,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             val fixed = if (wantFix) Dictionary.choose(prev, whole, null) else null
             val more = if (words && ended) Dictionary.complete(prev, word, WORD_CHIPS) else emptyList()
             val emojis = if (ended) Emoji.suggest(word) else emptyList()
-            bar.post {
+            main.post {
                 if (gen != barGen) return@post
                 kb.nextLetter = letters
                 bar.removeAllViews()
