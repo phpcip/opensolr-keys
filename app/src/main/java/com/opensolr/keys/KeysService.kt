@@ -186,6 +186,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (key == "size" || key == "offset") applyLayoutPrefs()
         // languages ticked while the keyboard is up: their words are loaded now, not at the next field
         if (key == "langs") Dictionary.ensureLoaded(this, prefs.langs)
+        if (key == "learned") rebuildLearned()
         if (key == "longpress" && ::kb.isInitialized) kb.longPressMs = prefs.longPressMs.toLong()
         if (key == "preview" && ::kb.isInitialized) kb.previewLingerMs = prefs.previewMs.toLong()
         if (key == "balloon" && ::kb.isInitialized) kb.balloonPercent = prefs.balloonPercent
@@ -200,12 +201,30 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         getSharedPreferences("keys", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.addPrimaryClipChangedListener(onClipChange) }
         Codes.listener = { fillCode(it) }
+        rebuildLearned()
+    }
+
+    private fun rebuildLearned() {
+        val list = prefs.learned
+        words.execute { Learned.rebuild(this, list) }
+    }
+
+    /** The fix for [w]: a slip on one of the user's own words first, when [w] is not a word itself; else the dictionary's. */
+    private fun chooseFix(prev: String?, w: String, next: String?): String? {
+        if (!Dictionary.contains(w)) Learned.fix(w)?.let { return it }
+        return Dictionary.choose(prev, w, next)
+    }
+
+    private fun used(word: String) {
+        if (word.lowercase() in prefs.learned) words.execute { Learned.bump(word) }
     }
 
     override fun onDestroy() {
         if (Codes.listener != null) Codes.listener = null
         main.removeCallbacksAndMessages(null)
-        words.shutdownNow()
+        barGen++
+        words.execute { Learned.save(this) }
+        words.shutdown()
         getSharedPreferences("keys", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.removePrimaryClipChangedListener(onClipChange) }
         feedback.release()
@@ -399,6 +418,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     override fun onFinishInputView(finishingInput: Boolean) {
         viewWasHidden = true
         if (::kb.isInitialized) kb.dismissPopups()
+        words.execute { Learned.save(this) }
         super.onFinishInputView(finishingInput)
     }
 
@@ -424,7 +444,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val lw = w.lowercase()
         if (u.learnedNow && lw != u.typed.lowercase()) prefs.forget(u.typed)
         if (lw.isEmpty() || lw == u.fixed.lowercase() || lw in prefs.learned) return
-        if (Dictionary.choose(prev, w, null) != null || Dictionary.isAmbiguous(w)) prefs.learn(w)
+        if (chooseFix(prev, w, null) != null || Dictionary.isAmbiguous(w)) prefs.learn(w)
     }
 
     // ---- keys ----
@@ -602,14 +622,15 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         prev = revisePrevious(ic, prev, word)
         // the word written by hand where a correction was taken back is final
         if (u != null) { settle(u, prev, word); pending = null; return }
-        if (word == rejectedWord || word.lowercase() in prefs.learned) { pending = null; return }
-        val fixed = Dictionary.choose(prev, word, null)
+        if (word == rejectedWord || word.lowercase() in prefs.learned) { pending = null; used(word); return }
+        val fixed = chooseFix(prev, word, null)
         if (fixed != null) {
             ic.deleteSurroundingText(word.length, 0)
             ic.commitText(fixed, 1)
             lastCorrection = word to fixed
             remember(word, fixed)
             word = fixed
+            used(fixed)
         }
         pending = if (Dictionary.isAmbiguous(word) && typed == Dictionary.strip(typed)) Pending(prev, word) else null
     }
@@ -818,8 +839,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             if (gen != barGen) return@execute
             // the letters likely to come next widen their keys' targets
             val letters = if (ended) Dictionary.nextLetters(word) else null
-            val fixed = if (wantFix) Dictionary.choose(prev, whole, null) else null
-            val more = if (words && ended) Dictionary.complete(prev, word, WORD_CHIPS) else emptyList()
+            val fixed = if (wantFix) chooseFix(prev, whole, null) else null
+            // the user's own words first, then the dictionary's
+            val more = if (words && ended) (Learned.complete(word, WORD_CHIPS) + Dictionary.complete(prev, word, WORD_CHIPS)).distinctBy { it.lowercase() } else emptyList()
             val emojis = if (ended) Emoji.suggest(word) else emptyList()
             main.post {
                 if (gen != barGen) return@post
@@ -901,6 +923,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** A word chosen from the bar replaces the one around the cursor; at the end of the text its space waits for the next word. */
     private fun pickWord(before: Int, after: Int, with: String) {
         phantom = if (after == 0) with else null
+        used(with)
         replaceAround(before, after, with)
         updateShift()
     }
@@ -916,7 +939,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             if (w.lowercase() in prefs.learned) continue
             val prev = words.getOrNull(n - 1)?.let { out[it] }
             val next = words.getOrNull(n + 1)?.let { parts[it] }
-            val f = Dictionary.choose(prev, w, next) ?: continue
+            val f = chooseFix(prev, w, next) ?: continue
             if (f != w) { out[i] = f; changed = true }
         }
         return if (changed) out.joinToString("") else null

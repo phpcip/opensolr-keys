@@ -6,6 +6,7 @@ import android.content.res.Resources
 /** All user settings. Nothing here ever leaves the phone. */
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("keys", Context.MODE_PRIVATE)
+    private val uses = ctx.getSharedPreferences(Learned.FILE, Context.MODE_PRIVATE)
 
     var sizePercent: Int
         get() = sp.getInt("size", 100)
@@ -99,6 +100,9 @@ class Prefs(ctx: Context) {
             .put("balloon_on", balloonOn).put("haptic", haptic).put("sound", sound).put("codes", codes).put("codes_fill", codesFill)
             .put("langs", org.json.JSONArray(langs.sorted()))
         o.put("learned", org.json.JSONArray(learned.sorted()))
+        val counts = org.json.JSONObject()
+        for ((w, n) in uses.all) if (n is Int && n > 0) counts.put(w, n)
+        o.put("learned_uses", counts)
         o.put("recent_emoji", org.json.JSONArray(recentEmoji))
         return org.json.JSONObject().put("app", FILE_APP).put("format", FILE_FORMAT).put("settings", o).toString(2)
     }
@@ -108,7 +112,7 @@ class Prefs(ctx: Context) {
         val root = try { org.json.JSONObject(text) } catch (e: org.json.JSONException) { return false }
         if (root.optString("app") != FILE_APP || root.optInt("format", -1) != FILE_FORMAT) return false
         val o = root.optJSONObject("settings") ?: return false
-        val known = INTS.keys + BOOLS + listOf("langs", "learned", "recent_emoji")
+        val known = INTS.keys + BOOLS + listOf("langs", "learned", "learned_uses", "recent_emoji")
         for (k in o.keys()) if (k !in known) return false
         val ints = HashMap<String, Int>()
         for ((k, range) in INTS) if (o.has(k)) {
@@ -130,6 +134,16 @@ class Prefs(ctx: Context) {
             newRecent = strings("recent_emoji", 10_000) { it.isNotEmpty() && it.length <= 64 && '\u0001' !in it }
         } catch (e: IllegalArgumentException) { return false }
         if (o.has("langs") && newLangs == null || o.has("learned") && newLearned == null || o.has("recent_emoji") && newRecent == null) return false
+        val newUses = HashMap<String, Int>()
+        if (o.has("learned_uses")) {
+            val u = o.optJSONObject("learned_uses") ?: return false
+            val kept = newLearned?.map { it.trim().lowercase() }?.toSet() ?: emptySet()
+            for (k in u.keys()) {
+                val n = u.get(k)
+                if (n !is Int || n < 0) return false
+                if (k in kept) newUses[k] = n
+            }
+        }
 
         // a setting missing from the file goes back to its default, so the phone ends up exactly as the file says
         val e = sp.edit()
@@ -139,6 +153,9 @@ class Prefs(ctx: Context) {
         if (newLangs != null) e.putStringSet("langs", newLangs.toSet())
         if (newLearned != null) e.putStringSet("learned", newLearned.map { it.trim().lowercase() }.toSet())
         if (newRecent != null) e.putString("recent_emoji", newRecent.distinct().joinToString("\u0001"))
+        val ue = uses.edit().clear()
+        for ((w, n) in newUses) ue.putInt(w, n)
+        ue.commit()
         return e.commit()
     }
 

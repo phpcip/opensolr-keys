@@ -577,7 +577,7 @@ object Dictionary {
     private const val POOL = 24
     private const val COMPLETE_UNI_WEIGHT = 0.5
 
-    private fun recase(typed: String, word: String): String = when {
+    fun recase(typed: String, word: String): String = when {
         word.startsWith("i'") -> "I" + word.substring(1)
         typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> word.uppercase()
         typed[0].isUpperCase() -> word.replaceFirstChar { it.uppercase() }
