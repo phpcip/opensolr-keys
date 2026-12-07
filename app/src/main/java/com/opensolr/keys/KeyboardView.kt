@@ -265,7 +265,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
             for (k in keys) drawKey(c, k)
             return
         }
-        if (baseDirty || node.width != width || node.height != height) {
+        // the system drops the recorded keys while the view is hidden (emoji panel up)
+        if (baseDirty || !node.hasDisplayList() || node.width != width || node.height != height) {
             node.setPosition(0, 0, width, height)
             val rc = node.beginRecording(width, height)
             rc.drawColor(colorBg)

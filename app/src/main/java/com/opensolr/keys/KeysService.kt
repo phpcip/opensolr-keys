@@ -992,7 +992,6 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun toggleEmoji() {
-        feedback.key(Feedback.Kind.STANDARD)
         if (emojiSearch != null) { emojiSearch = null; updateShift() }
         if (emojiPanel?.visibility == View.VISIBLE) { hideEmoji(); updateBar() } else showEmoji()
     }
