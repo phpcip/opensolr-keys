@@ -20,8 +20,8 @@ android {
         applicationId = "com.opensolr.keys"
         minSdk = 26
         targetSdk = 36
-        versionCode = 32
-        versionName = "1.1.3"
+        versionCode = 33
+        versionName = "1.2.0"
     }
 
     flavorDimensions += "store"
