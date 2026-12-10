@@ -79,14 +79,12 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 }
 
 /** The grip on top of the floating keyboard: a short bar to drag the keyboard by. */
-class GripView(ctx: Context, bg: Int, pill: Int, private val onDrag: (Float, Float) -> Unit, private val onDrop: () -> Unit) : View(ctx) {
+class GripView(ctx: Context, pill: Int, private val onDrag: (Float, Float) -> Unit, private val onDrop: () -> Unit) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pill }
     private val r = RectF()
     private var lastX = 0f
     private var lastY = 0f
-
-    init { setBackgroundColor(bg) }
 
     override fun onDraw(c: Canvas) {
         val w = 40 * d; val h = 4 * d

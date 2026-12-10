@@ -23,7 +23,7 @@ import kotlin.math.min
  * nothing else. A tap runs the chip's action through [run]; a drag scrolls a row longer than the bar; a touch on the
  * empty bar goes to the keys through [forward].
  */
-class BarView(ctx: Context, private val keyColor: Int, private val pressColor: Int, private val ink: Int, private val bg: Int) : View(ctx) {
+class BarView(ctx: Context, private val keyColor: Int, private val pressColor: Int, private val ink: Int, private val glass: Glass) : View(ctx) {
     enum class Kind { WORD, EMOJI, FIX, CLIP, COG, LOGO, SEARCH, CLOSE }
 
     /** One chip: [tap] for the chip, [close] for its × part (the correction and the clipboard have one). */
@@ -95,11 +95,10 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
         val out = ArrayList<Laid>(items.size)
         val icons = items.any { it.kind == Kind.COG }
         if (icons) {
-            // nothing to suggest: the cog at the left, the logo at the right, the clipboard in the middle between them
-            val iw = 34 * d; val im = 4 * d
+            // nothing to suggest: the cog at the left, the logo at the right, set into the keyboard's top corners; the clipboard between them
             for (it in items) when (it.kind) {
-                Kind.COG -> out.add(Laid(it, pad + im, iw, "", -1f))
-                Kind.LOGO -> out.add(Laid(it, w - pad - im - iw, iw, "", -1f))
+                Kind.COG -> out.add(Laid(it, ICON_INSET * d, ICON_W * d, "", -1f))
+                Kind.LOGO -> out.add(Laid(it, w - (ICON_INSET + ICON_W) * d, ICON_W * d, "", -1f))
                 else -> {}
             }
             items.firstOrNull { it.kind == Kind.CLIP }?.let { clip ->
@@ -145,17 +144,17 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     private fun scrolls() = contentW > width + 1
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(bg)
         val top = (height - chipH) / 2
         for (l in laid) {
             val pressed = l === held
             when (l.item.kind) {
                 Kind.COG, Kind.LOGO -> {
-                    rect.set(l.x, top, l.x + l.w, top + chipH)
-                    fill.color = if (pressed && heldPart == 0) pressColor else Color.WHITE
-                    c.drawRoundRect(rect, 15 * d, 15 * d, fill)
+                    // a glass pill whose curve runs with the keyboard's corner, the same distance from it all round
+                    val iy = ICON_INSET * d; val ih = ICON_H * d
+                    rect.set(l.x, iy, l.x + l.w, iy + ih)
+                    glass.round(c, rect, ih / 2, pressed && heldPart == 0)
                     val dr = if (l.item.kind == Kind.COG) cog else logo
-                    val s = (chipH - 8 * d).toInt(); val cx = (l.x + l.w / 2).toInt(); val cy = (top + chipH / 2).toInt()
+                    val s = (ih - 8 * d).toInt(); val cx = (l.x + l.w / 2).toInt(); val cy = (iy + ih / 2).toInt()
                     dr.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
                     dr.draw(c)
                 }
@@ -268,6 +267,10 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     }
 
     private companion object {
+        /** The settings and Opensolr buttons: a pill this far from the bar's top and side edges, concentric with the keyboard's corner. */
+        const val ICON_INSET = 4f
+        const val ICON_W = 40f
+        const val ICON_H = 24f
         val FIX_RED = Color.parseColor("#FF1F1F")
         val FIX_RED_EDGE = Color.parseColor("#B30000")
     }
