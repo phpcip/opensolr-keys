@@ -11,7 +11,8 @@ import kotlin.math.roundToInt
 
 /**
  * In landscape the keys float over the app: this fills the keyboard's window, see-through, and holds the keyboard
- * [panel] where the finger last left it (kept in [prefs] as shares of the room it can move in).
+ * [panel] where the finger last left it (kept in [prefs] as shares of the room it can move in), at the size it was
+ * last given: from its smallest (a little over half the width) up to what the screen holds.
  */
 class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs) : FrameLayout(ctx) {
     private val d = resources.displayMetrics.density
@@ -19,6 +20,11 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     /** Where the keyboard is, as shares of the room it can move in: the finger changes them, every layout puts it there. */
     private var fx = prefs.floatX / 1000f
     private var fy = prefs.floatY / 1000f
+    /** The panel's width against its smallest; the keys grow with it (set by the keyboard). */
+    var scale = 1f
+    /** While the bottom left corner is dragged, the top right one stays put: its place, or NaN. */
+    private var holdRight = Float.NaN
+    private var holdTop = Float.NaN
 
     init {
         addView(panel, LayoutParams(0, LayoutParams.WRAP_CONTENT))
@@ -28,7 +34,7 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         // the keyboard takes a little over half the width; the window is the whole screen, the app shows around the keys
-        val pw = (w * WIDTH_SHARE).roundToInt()
+        val pw = (w * WIDTH_SHARE * scale).coerceAtMost(w - 2 * margin).roundToInt()
         if (panel.layoutParams.width != pw) panel.layoutParams = (panel.layoutParams as LayoutParams).apply { width = pw }
         measureChild(panel, MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
         setMeasuredDimension(w, h)
@@ -36,7 +42,33 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         panel.layout(0, 0, panel.measuredWidth, panel.measuredHeight)
+        if (!holdRight.isNaN()) {
+            // resizing: the top right corner where it was, the shares worked out again from it
+            val x = (holdRight - panel.width).coerceIn(margin, margin + roomX())
+            val y = holdTop.coerceIn(topEdge(), topEdge() + roomY())
+            val rx = roomX(); val ry = roomY()
+            fx = if (rx > 0f) (x - margin) / rx else 0.5f
+            fy = if (ry > 0f) (y - topEdge()) / ry else 1f
+        }
         place(fx, fy)
+    }
+
+    /** The smallest panel's width: the size the drag of the corner is measured against. */
+    fun smallestWidth(): Float = width * WIDTH_SHARE
+
+    /** The largest scale the screen holds, for a panel now [scaleNow] times its smallest and [panelHeight] tall. */
+    fun largestScale(scaleNow: Float): Float {
+        val byWidth = (width - 2 * margin) / smallestWidth()
+        val room = height - topEdge() - bottomEdge()
+        // the panel grows less than in proportion (its bars keep their height): this bound is on the safe side
+        val byHeight = if (panel.height > 0) scaleNow * room / panel.height else byWidth
+        return minOf(byWidth, byHeight).coerceAtLeast(1f)
+    }
+
+    /** The bottom left corner is being dragged: the panel grows or shrinks from its top right corner. */
+    fun holdCorner() {
+        if (holdRight.isNaN()) { holdRight = panel.translationX + panel.width; holdTop = panel.translationY }
+        requestLayout()
     }
 
     /** The status bar above and the gesture bar below stay clear of the keys. */
@@ -68,8 +100,10 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 
     /** The finger let go: the place is kept for the next time. */
     fun keep() {
+        holdRight = Float.NaN; holdTop = Float.NaN
         prefs.floatX = (fx * 1000).roundToInt()
         prefs.floatY = (fy * 1000).roundToInt()
+        prefs.floatScale = (scale * 1000).roundToInt()
         requestLayout()
     }
 

@@ -89,6 +89,10 @@ class Prefs(ctx: Context) {
     var floatY: Int
         get() = sp.getInt("float_y", 1000)
         set(v) = sp.edit().putInt("float_y", v).apply()
+    /** How much bigger than its smallest the floating keyboard was made, per mille (1000 = the smallest). */
+    var floatScale: Int
+        get() = sp.getInt("float_scale", 1000).coerceAtLeast(1000)
+        set(v) = sp.edit().putInt("float_scale", v).apply()
 
     /** The settings sections left open, remembered between visits. */
     var settingsOpen: Set<String>

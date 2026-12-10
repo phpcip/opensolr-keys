@@ -205,7 +205,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         work.post { work.removeCallbacks(barNow); barQueued = false }
         barGen++
         floating = floats()
-        kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent; baseKeyDp = if (floating) FLOAT_KEY_DP else 48f }
+        floatScale = prefs.floatScale / 1000f
+        kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent; baseKeyDp = if (floating) FLOAT_KEY_DP * floatScale else 48f }
         feedback.view = kb
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         glass = Glass.silver(d)
@@ -248,8 +249,30 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         return root
     }
 
+    /** The floating keyboard's size against its smallest (1 = the smallest). */
+    private var floatScale = 1f
+
+    /**
+     * The bottom left corner dragged by [dx], [dy]: left or down makes the keyboard bigger, right or up smaller, never
+     * smaller than it starts nor bigger than the screen holds. Width and key height grow together; the top right
+     * corner stays where it is.
+     */
+    private fun resizeFloating(h: FloatHost, dx: Float, dy: Float) {
+        val w0 = h.smallestWidth()
+        if (w0 <= 0f) return
+        // the larger of the two pulls, measured against the smallest keyboard's width and height
+        val byX = -dx / w0
+        val byY = dy / (root.height / floatScale).coerceAtLeast(1f)
+        val next = (floatScale + if (kotlin.math.abs(byX) >= kotlin.math.abs(byY)) byX else byY).coerceIn(1f, h.largestScale(floatScale))
+        if (next == floatScale) return
+        floatScale = next
+        h.scale = next
+        kb.baseKeyDp = FLOAT_KEY_DP * next
+        h.holdCorner()
+    }
+
     /** The dock under the keys: emoji at the far left (held, the settings cog and the Opensolr logo rise over it), hide at the far right. */
-    private fun dock(): DockView = DockView(this,
+    private fun dock(onResize: ((Float, Float) -> Unit)? = null, onResized: () -> Unit = {}): DockView = DockView(this,
         onEmoji = { toggleEmoji() },
         onSettings = {
             feedback.key(Feedback.Kind.STANDARD)
@@ -265,7 +288,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         onHide = { requestHideSelf(0) },
         onDown = { feedback.key(Feedback.Kind.STANDARD) },
         longPressMs = { prefs.longPressMs.toLong() },
-        forward = { v, e -> forwardToKeys(v, e) }
+        forward = { v, e -> forwardToKeys(v, e) },
+        onResize = onResize,
+        onResized = onResized
     ).apply { top = DOCK_TOP_DP * d }
 
     /** The radius of the screen's bottom corners, as the phone reports it (0 where it does not). */
@@ -281,10 +306,11 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
      */
     private fun floatingView(): View {
         val h = FloatHost(this, root, prefs)
+        h.scale = floatScale
         root.addView(GripView(this, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
             0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_GRIP_DP * d).roundToInt()))
-        // under the keys: the dock of the keyboard's own buttons
-        val strip = dock()
+        // under the keys: the dock of the keyboard's own buttons, with the resize button in the bottom left corner
+        val strip = dock({ dx, dy -> resizeFloating(h, dx, dy) }, { h.keep() })
         root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_STRIP_DP * d).roundToInt()))
         spacer = strip
         emojiPanel = null
