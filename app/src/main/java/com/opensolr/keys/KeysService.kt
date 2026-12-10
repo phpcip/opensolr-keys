@@ -530,6 +530,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val size = android.util.Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         list.forEachIndexed { i, s ->
             s.inflate(this, size, mainExecutor) { v ->
+                // the service's drawing goes over the keyboard's own window, not under it (where the bar would hide it)
+                v?.setZOrderedOnTop(true)
                 views[i] = v
                 if (--left == 0 && gen == inlineGen && strip === inline) {
                     showInline(list.indices.mapNotNull { k -> views[k]?.let { it to list[k].info.isPinned } })

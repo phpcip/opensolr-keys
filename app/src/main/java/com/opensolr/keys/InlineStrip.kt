@@ -32,7 +32,10 @@ class InlineStrip(ctx: Context) : LinearLayout(ctx) {
         pinned.removeAllViews()
         row.removeAllViews()
         for ((v, pin) in chips) {
-            (if (pin) pinned else row).addView(v, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            // the size the service drew the chip at: a surface does not measure itself
+            val w = v.layoutParams?.width ?: LayoutParams.WRAP_CONTENT
+            val h = v.layoutParams?.height ?: LayoutParams.WRAP_CONTENT
+            (if (pin) pinned else row).addView(v, LayoutParams(w, h).apply {
                 marginEnd = (GAP * d).toInt(); gravity = Gravity.CENTER_VERTICAL
             })
         }
