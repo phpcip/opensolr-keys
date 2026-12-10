@@ -118,8 +118,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         const val BAR_DP = 28
         /** The floating keyboard's key height in dp at 100% size. */
         const val FLOAT_KEY_DP = 30f
-        /** The floating keyboard's top row: the emoji button, the grip to move it by, the hide button. */
-        const val FLOAT_TOP_DP = 36
+        /** The floating keyboard's grip on top, and its strip under the keys with the emoji and hide buttons. */
+        const val FLOAT_GRIP_DP = 18
+        const val FLOAT_STRIP_DP = 48
     }
     private lateinit var prefs: Prefs
     private lateinit var feedback: Feedback
@@ -334,23 +335,24 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     }
 
     /**
-     * Landscape: the keys float over the app in a rounded panel. Its top row holds the emoji button, the grip the finger
-     * moves it by and the hide button, so nothing sits under the keys; the app shows all around it.
+     * Landscape: the keys float over the app in a rounded panel: a grip on top to move it by, the emoji and hide buttons
+     * under the keys as in portrait; the app shows all around it.
      */
     private fun floatingView(): View {
         val h = FloatHost(this, root, prefs)
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        top.addView(SmileyView(this, kb.colorBg, kb.colorSpecial, kb.colorKey, kb.colorText, { feedback.key(Feedback.Kind.STANDARD) }) { toggleEmoji() },
-            LinearLayout.LayoutParams((56 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-        top.addView(GripView(this, kb.colorBg, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).apply { weight = 1f })
-        hideKey = HideKeyView(this, kb.colorBg, kb.colorSpecial, kb.colorKey, kb.colorText, { feedback.key(Feedback.Kind.STANDARD) }, { requestHideSelf(0) }) { _, _ -> true }
-        top.addView(hideKey, LinearLayout.LayoutParams((56 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(top, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_TOP_DP * d).roundToInt()))
-        // a few dp of the keys' color under the last row
-        val foot = View(this).apply { setBackgroundColor(kb.colorBg) }
-        root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (6 * d).roundToInt()))
-        spacer = foot
+        root.addView(GripView(this, kb.colorBg, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
+            0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_GRIP_DP * d).roundToInt()))
+        // under the keys: emoji on the left, the hide chevron on the right
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        strip.addView(SmileyView(this, kb.colorBg, kb.colorSpecial, kb.colorKey, kb.colorText, { feedback.key(Feedback.Kind.STANDARD) }) { toggleEmoji() },
+            LinearLayout.LayoutParams((64 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+        val middle = View(this).apply { setBackgroundColor(kb.colorBg) }
+        middle.setOnTouchListener { v, e -> forwardToKeys(v, e) }
+        strip.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).apply { weight = 1f })
+        hideKey = HideKeyView(this, kb.colorBg, kb.colorSpecial, kb.colorKey, kb.colorText, { feedback.key(Feedback.Kind.STANDARD) }, { requestHideSelf(0) }) { v, e -> forwardToKeys(v, e) }
+        strip.addView(hideKey, LinearLayout.LayoutParams((64 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_STRIP_DP * d).roundToInt()))
+        spacer = strip
         emojiPanel = null
         panelOpen = false
         viewReady = true
@@ -492,8 +494,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** Keeps the keys above the gesture bar: real inset, never below a fixed minimum, plus the user's offset. */
     private fun applyBottomSpace() {
         val inset = window?.window?.decorView?.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
-        // floating, the keys are away from the gesture bar: only a few dp under the last row
-        val h = if (floating) (6 * d).roundToInt() else (40 * d).roundToInt() + max(inset, (24 * d).roundToInt()) + (prefs.bottomOffsetDp * d).roundToInt()
+        // floating, the keys are away from the gesture bar: the strip only holds the emoji and hide buttons
+        val h = if (floating) (FLOAT_STRIP_DP * d).roundToInt() else (40 * d).roundToInt() + max(inset, (24 * d).roundToInt()) + (prefs.bottomOffsetDp * d).roundToInt()
         if (spacer.layoutParams.height != h) {
             spacer.layoutParams = spacer.layoutParams.apply { height = h }
             spacer.requestLayout()
