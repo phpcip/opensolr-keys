@@ -34,6 +34,9 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     var tapSound: () -> Unit = {}
     /** A touch on the bar's empty space, handed to the keys. */
     var forward: (MotionEvent) -> Unit = {}
+    /** The autofill suggestions are over the bar: only its band is drawn, and it takes no touches. */
+    var quiet = false
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     private val d = resources.displayMetrics.density
     private val chipH = 26 * d
@@ -142,6 +145,7 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
         val inset = BAND_INSET * d
         band.set(scrollX + inset, inset, scrollX + width - inset, height - inset)
         glass.round(c, band, band.height() / 2, false)
+        if (quiet) return
         bandClip.reset(); bandClip.addRoundRect(band, band.height() / 2, band.height() / 2, android.graphics.Path.Direction.CW)
         c.save(); c.clipPath(bandClip)
         val top = (height - chipH) / 2
@@ -201,6 +205,7 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (quiet) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 scroller.forceFinished(true)

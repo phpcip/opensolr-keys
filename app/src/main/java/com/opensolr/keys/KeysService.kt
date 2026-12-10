@@ -35,12 +35,17 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
          *  (the button 14dp from the bottom, as from the side: its corner round the same centre as the panel's). */
         const val FLOAT_SIDE_DP = 10f
         const val FLOAT_STRIP_DP = 52
+        /** The height of an autofill suggestion's chip in the bar, as the bar's own chips. */
+        const val INLINE_CHIP_DP = 26f
     }
     private lateinit var prefs: Prefs
     private lateinit var feedback: Feedback
     private lateinit var kb: KeyboardView
     private lateinit var root: LinearLayout
     private lateinit var bar: BarView
+    /** The autofill suggestions over the bar, and the response they come from (a newer one replaces them). */
+    private var inline: InlineStrip? = null
+    private var inlineGen = 0
     private lateinit var content: FrameLayout
     private lateinit var spacer: View
     private var stripLow = false
@@ -219,7 +224,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         bar.run = { a -> work.post(a) }
         bar.tapSound = { feedback.key(Feedback.Kind.STANDARD) }
         bar.forward = { e -> forwardToKeys(bar, e) }
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (BAR_DP * d).roundToInt()))
+        // the autofill suggestions take the bar's place while there are any, as in Gboard
+        val barBox = FrameLayout(this)
+        barBox.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        inline = InlineStrip(this).also {
+            barBox.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        root.addView(barBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (BAR_DP * d).roundToInt()))
 
         content = FrameLayout(this)
         content.addView(kb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -478,8 +489,65 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         }
     }
 
+    /**
+     * The keyboard shows the autofill suggestions in its own bar (Android 11 and later): the autofill service (Google's,
+     * a password manager) then sends them here instead of showing its list under the field.
+     */
+    @android.annotation.TargetApi(30)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle): android.view.inputmethod.InlineSuggestionsRequest {
+        val d = resources.displayMetrics.density
+        val h = (INLINE_CHIP_DP * d).roundToInt()
+        val pad = (10 * d).roundToInt()
+        val style = androidx.autofill.inline.v1.InlineSuggestionUi.newStyleBuilder()
+            .setChipStyle(androidx.autofill.inline.common.ViewStyle.Builder()
+                .setBackground(android.graphics.drawable.Icon.createWithResource(this, R.drawable.inline_chip))
+                .setPadding(pad, 0, pad, 0).build())
+            .setTitleStyle(androidx.autofill.inline.common.TextViewStyle.Builder()
+                .setTextColor(android.graphics.Color.BLACK).setTextSize(15f).build())
+            .setSubtitleStyle(androidx.autofill.inline.common.TextViewStyle.Builder()
+                .setTextColor(android.graphics.Color.parseColor("#5F6368")).setTextSize(13f).build())
+            .setStartIconStyle(androidx.autofill.inline.common.ImageViewStyle.Builder()
+                .setLayoutMargin(0, 0, (6 * d).roundToInt(), 0).build())
+            .build()
+        val styles = androidx.autofill.inline.UiVersions.newStylesBuilder().addStyle(style).build()
+        val spec = android.widget.inline.InlinePresentationSpec.Builder(
+            android.util.Size((48 * d).roundToInt(), h), android.util.Size(resources.displayMetrics.widthPixels, h)
+        ).setStyle(styles).build()
+        return android.view.inputmethod.InlineSuggestionsRequest.Builder(listOf(spec))
+            .setMaxSuggestionCount(android.view.inputmethod.InlineSuggestionsRequest.SUGGESTION_COUNT_UNLIMITED)
+            .build()
+    }
+
+    @android.annotation.TargetApi(30)
+    override fun onInlineSuggestionsResponse(response: android.view.inputmethod.InlineSuggestionsResponse): Boolean {
+        val strip = inline ?: return false
+        val list = response.inlineSuggestions
+        val gen = ++inlineGen
+        if (list.isEmpty()) { showInline(emptyList()); return true }
+        // each chip is drawn by the service, a little later: shown all together, in their order, once all are ready
+        val views = arrayOfNulls<View>(list.size)
+        var left = list.size
+        val size = android.util.Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        list.forEachIndexed { i, s ->
+            s.inflate(this, size, mainExecutor) { v ->
+                views[i] = v
+                if (--left == 0 && gen == inlineGen && strip === inline) {
+                    showInline(list.indices.mapNotNull { k -> views[k]?.let { it to list[k].info.isPinned } })
+                }
+            }
+        }
+        return true
+    }
+
+    private fun showInline(chips: List<Pair<View, Boolean>>) {
+        inline?.show(chips)
+        if (::bar.isInitialized) bar.quiet = chips.isNotEmpty()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         viewWasHidden = true
+        inlineGen++
+        showInline(emptyList())
         if (::kb.isInitialized) kb.dismissPopups()
         words.execute { Learned.save(this) }
         super.onFinishInputView(finishingInput)

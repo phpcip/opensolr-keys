@@ -87,5 +87,6 @@ android {
 }
 
 dependencies {
-
+    // the style the autofill services draw their suggestions in, for the keyboard's own bar
+    implementation("androidx.autofill:autofill:1.1.0")
 }
