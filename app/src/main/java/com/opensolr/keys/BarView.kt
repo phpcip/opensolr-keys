@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.MotionEvent
@@ -24,7 +23,7 @@ import kotlin.math.min
  * empty bar goes to the keys through [forward].
  */
 class BarView(ctx: Context, private val keyColor: Int, private val pressColor: Int, private val ink: Int, private val glass: Glass) : View(ctx) {
-    enum class Kind { WORD, EMOJI, FIX, CLIP, COG, LOGO, SEARCH, CLOSE }
+    enum class Kind { WORD, EMOJI, FIX, CLIP, SEARCH, CLOSE }
 
     /** One chip: [tap] for the chip, [close] for its × part (the correction and the clipboard have one). */
     class Item(val kind: Kind, val label: String, val tap: () -> Unit, val close: (() -> Unit)? = null)
@@ -38,7 +37,7 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
 
     private val d = resources.displayMetrics.density
     private val chipH = 26 * d
-    private val pad = 6 * d
+    private val pad = 12 * d
     private val gap = 6 * d
     private val radius = 5 * d
 
@@ -56,8 +55,9 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rect = RectF()
-    private val cog: Drawable = ctx.getDrawable(R.drawable.ic_cog)!!.mutate().apply { setTint(ink) }
-    private val logo: Drawable = ctx.getDrawable(R.drawable.opensolr_logo)!!
+    /** The bar itself is a band of silver glass, concentric with the keyboard's top corners; the chips sit and scroll inside it. */
+    private val band = RectF()
+    private val bandClip = android.graphics.Path()
 
     /** A chip placed on the row: where it is, how wide, the text it shows and where its × part starts (or -1). */
     private class Laid(val item: Item, val x: Float, val w: Float, val text: String, val closeAt: Float)
@@ -93,15 +93,9 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
         val w = width.toFloat()
         if (w <= 0f) return
         val out = ArrayList<Laid>(items.size)
-        val icons = items.any { it.kind == Kind.COG }
-        if (icons) {
-            // nothing to suggest: the cog at the left, the logo at the right, set into the keyboard's top corners; the clipboard between them
-            for (it in items) when (it.kind) {
-                Kind.COG -> out.add(Laid(it, ICON_INSET * d, ICON_W * d, "", -1f))
-                Kind.LOGO -> out.add(Laid(it, w - (ICON_INSET + ICON_W) * d, ICON_W * d, "", -1f))
-                else -> {}
-            }
-            items.firstOrNull { it.kind == Kind.CLIP }?.let { clip ->
+        if (items.all { it.kind == Kind.CLIP }) {
+            // nothing to suggest: the clipboard, if there is one, in the middle
+            items.firstOrNull()?.let { clip ->
                 val text = clipText(clip.label)
                 val cw = 20 * d + clipPaint.measureText(text) + gap + 34 * d
                 out.add(Laid(clip, (w - cw) / 2, cw, text, (w - cw) / 2 + cw - 34 * d))
@@ -136,7 +130,7 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
         contentW = max(w, x - gap + pad)
     }
 
-    /** The clipboard as one line, short enough to leave the cog, the × and the logo their places. */
+    /** The clipboard as one line, short enough to leave the suggestions and its × their places. */
     private fun clipText(s: String): String =
         TextUtils.ellipsize(s, clipPaint, (if (width > 0) width.toFloat() else resources.displayMetrics.widthPixels.toFloat()) - 170 * d - 20 * d, TextUtils.TruncateAt.END).toString()
 
@@ -144,20 +138,16 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     private fun scrolls() = contentW > width + 1
 
     override fun onDraw(c: Canvas) {
+        // the band stays where it is while the row scrolls: drawn at the scroll offset, the chips clipped to it
+        val inset = BAND_INSET * d
+        band.set(scrollX + inset, inset, scrollX + width - inset, height - inset)
+        glass.round(c, band, band.height() / 2, false)
+        bandClip.reset(); bandClip.addRoundRect(band, band.height() / 2, band.height() / 2, android.graphics.Path.Direction.CW)
+        c.save(); c.clipPath(bandClip)
         val top = (height - chipH) / 2
         for (l in laid) {
             val pressed = l === held
             when (l.item.kind) {
-                Kind.COG, Kind.LOGO -> {
-                    // a glass pill whose curve runs with the keyboard's corner, the same distance from it all round
-                    val iy = ICON_INSET * d; val ih = ICON_H * d
-                    rect.set(l.x, iy, l.x + l.w, iy + ih)
-                    glass.round(c, rect, ih / 2, pressed && heldPart == 0)
-                    val dr = if (l.item.kind == Kind.COG) cog else logo
-                    val s = (ih - 8 * d).toInt(); val cx = (l.x + l.w / 2).toInt(); val cy = (iy + ih / 2).toInt()
-                    dr.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
-                    dr.draw(c)
-                }
                 Kind.FIX -> {
                     rect.set(l.x, top, l.x + l.w, top + chipH)
                     fill.color = FIX_RED; c.drawRoundRect(rect, radius, radius, fill)
@@ -188,6 +178,7 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
                 }
             }
         }
+        c.restore()
     }
 
     private fun text(c: Canvas, s: String, x: Float, top: Float, p: Paint) {
@@ -267,10 +258,8 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     }
 
     private companion object {
-        /** The settings and Opensolr buttons: a pill this far from the bar's top and side edges, concentric with the keyboard's corner. */
-        const val ICON_INSET = 4f
-        const val ICON_W = 40f
-        const val ICON_H = 24f
+        /** The band's distance from the bar's edges: with the keyboard's 16dp top corners and the band's round ends, the curves run together. */
+        const val BAND_INSET = 2f
         val FIX_RED = Color.parseColor("#FF1F1F")
         val FIX_RED_EDGE = Color.parseColor("#B30000")
     }

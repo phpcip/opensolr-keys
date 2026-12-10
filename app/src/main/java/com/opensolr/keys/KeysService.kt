@@ -14,98 +14,6 @@ import android.widget.LinearLayout
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/**
- * A round glass button under the keys, set into the keyboard's bottom corner: its centre [inset] from the outer side
- * ([left] or right) and from the bottom edge of the screen, so it follows the corner's curve. It shrinks a little on the
- * touch and springs back on release.
- */
-abstract class RoundKeyView(
-    ctx: android.content.Context, private val glass: Glass, protected val ink: Int, private val left: Boolean,
-    private val inset: Float, private val discR: Float, private val onDown: () -> Unit, private val onTap: () -> Unit
-) : View(ctx) {
-    protected val d = resources.displayMetrics.density
-    private var held = false
-    private var mix = 0f
-    private var anim: android.animation.ValueAnimator? = null
-    private val visible = android.graphics.Rect()
-
-    /** Touches outside the disc; the base keeps them. */
-    protected open fun outside(e: android.view.MotionEvent): Boolean = true
-    private fun onDisc(x: Float, y: Float) = kotlin.math.hypot(x - centerX(), y - centerY()) < discR + 10 * d
-    private fun centerX() = if (left) inset else width - inset
-    /** The view itself may reach past the bottom edge of the screen: the disc keeps to the visible part. */
-    private fun centerY(): Float {
-        val bottom = if (getLocalVisibleRect(visible)) visible.bottom.toFloat() else height.toFloat()
-        return bottom - inset
-    }
-    private var tracking = false
-
-    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) tracking = onDisc(e.x, e.y)
-        if (!tracking) return outside(e)
-        when (e.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> { setHeld(true); onDown() }
-            android.view.MotionEvent.ACTION_MOVE -> setHeld(onDisc(e.x, e.y))
-            android.view.MotionEvent.ACTION_UP -> { val hit = held; setHeld(false); if (hit) onTap() }
-            android.view.MotionEvent.ACTION_CANCEL -> setHeld(false)
-        }
-        return true
-    }
-
-    private fun setHeld(on: Boolean) {
-        if (on == held) return
-        held = on
-        anim?.cancel()
-        anim = android.animation.ValueAnimator.ofFloat(mix, if (on) 1f else 0f).apply {
-            duration = if (on) 70 else 220
-            interpolator = if (on) android.view.animation.DecelerateInterpolator() else android.view.animation.OvershootInterpolator(3f)
-            addUpdateListener { mix = it.animatedValue as Float; invalidate() }
-            start()
-        }
-    }
-
-    override fun onDraw(c: android.graphics.Canvas) {
-        val cx = centerX(); val cy = centerY()
-        val scale = 1f - 0.12f * mix
-        c.save(); c.scale(scale, scale, cx, cy)
-        glass.disc(c, cx, cy, discR, held)
-        drawIcon(c, cx, cy)
-        c.restore()
-    }
-
-    protected abstract fun drawIcon(c: android.graphics.Canvas, cx: Float, cy: Float)
-}
-
-/** The hide button, in the bottom right corner; touches beside the disc still reach the keys. */
-class HideKeyView(ctx: android.content.Context, glass: Glass, ink: Int, inset: Float, discR: Float, onDown: () -> Unit, onTap: () -> Unit, private val forward: (View, android.view.MotionEvent) -> Boolean) : RoundKeyView(ctx, glass, ink, false, inset, discR, onDown, onTap) {
-    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        style = android.graphics.Paint.Style.STROKE; strokeWidth = 2.2f * d; strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND; color = ink
-    }
-    private val path = android.graphics.Path()
-    override fun outside(e: android.view.MotionEvent) = forward(this, e)
-    override fun drawIcon(c: android.graphics.Canvas, cx: Float, cy: Float) {
-        val s = 6.6f * d
-        path.reset(); path.moveTo(cx - s, cy - s * 0.4f); path.lineTo(cx, cy + s * 0.5f); path.lineTo(cx + s, cy - s * 0.4f)
-        c.drawPath(path, p)
-    }
-}
-
-/** The emoji button, in the bottom left corner. */
-class SmileyView(ctx: android.content.Context, glass: Glass, ink: Int, inset: Float, discR: Float, onDown: () -> Unit, onTap: () -> Unit) : RoundKeyView(ctx, glass, ink, true, inset, discR, onDown, onTap) {
-    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = ink }
-    private val r = android.graphics.RectF()
-    override fun drawIcon(c: android.graphics.Canvas, cx: Float, cy: Float) {
-        val rad = 9.4f * d
-        p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 1.8f * d; p.strokeCap = android.graphics.Paint.Cap.ROUND
-        c.drawCircle(cx, cy, rad, p)
-        r.set(cx - rad * 0.6f, cy - rad * 0.45f, cx + rad * 0.6f, cy + rad * 0.6f)
-        c.drawArc(r, 20f, 140f, false, p)
-        p.style = android.graphics.Paint.Style.FILL
-        c.drawCircle(cx - rad * 0.38f, cy - rad * 0.25f, rad * 0.13f, p)
-        c.drawCircle(cx + rad * 0.38f, cy - rad * 0.25f, rad * 0.13f, p)
-    }
-}
-
 private val Spaces = Regex("\\s+")
 
 class KeysService : InputMethodService(), KeyboardView.Listener {
@@ -113,19 +21,18 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         /** Word suggestions on the bar at once. */
         const val WORD_CHIPS = 3
         /** The suggestion bar's height in dp: only as tall as its chips. */
-        const val BAR_DP = 28
+        const val BAR_DP = 32
         /** The floating keyboard's key height in dp at 100% size. */
         const val FLOAT_KEY_DP = 30f
         /** The keyboard's top corners; the settings and Opensolr buttons sit in them, their curves concentric. */
         const val TOP_CORNER_DP = 16f
         /** The floating keyboard's corners, all four. */
         const val FLOAT_CORNER_DP = 24f
-        /** The emoji and hide discs, and how far their centres sit from the side and the bottom (portrait). */
-        const val DISC_DP = 18f
-        const val DISC_INSET_DP = 40f
+        /** The dock of buttons under the keys: its distance from the last row above it. */
+        const val DOCK_TOP_DP = 4f
         /** The floating keyboard's grip on top, and its strip under the keys with the emoji and hide buttons. */
         const val FLOAT_GRIP_DP = 18
-        const val FLOAT_STRIP_DP = 48
+        const val FLOAT_STRIP_DP = 42
     }
     private lateinit var prefs: Prefs
     private lateinit var feedback: Feedback
@@ -135,7 +42,6 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private lateinit var content: FrameLayout
     private lateinit var spacer: View
     private var stripLow = false
-    private lateinit var hideKey: View
     private lateinit var glass: Glass
     private var emojiPanel: EmojiPanel? = null
     private var d = 1f
@@ -302,7 +208,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent; baseKeyDp = if (floating) FLOAT_KEY_DP else 48f }
         feedback.view = kb
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        glass = Glass.forKeys(d, kb)
+        glass = Glass.silver(d)
 
         // the bar draws itself: a chip's action goes to the text thread; a bar with more than fits scrolls sideways under the
         // finger, one that fits hands its empty space to the keys
@@ -318,15 +224,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
         if (floating) return floatingView()
 
-        // under the keys: emoji on the left, the hide chevron in the bottom right corner
-        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        strip.addView(SmileyView(this, glass, kb.colorText, DISC_INSET_DP * d, DISC_DP * d, { feedback.key(Feedback.Kind.STANDARD) }) { toggleEmoji() }, LinearLayout.LayoutParams((64 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-        val middle = View(this)
-        middle.setOnTouchListener { v, e -> forwardToKeys(v, e) }
-        strip.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).apply { weight = 1f })
-        hideKey = HideKeyView(this, glass, kb.colorText, DISC_INSET_DP * d, DISC_DP * d, { feedback.key(Feedback.Kind.STANDARD) }, { requestHideSelf(0) }) { v, e -> forwardToKeys(v, e) }
-        strip.addView(hideKey, LinearLayout.LayoutParams((64 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-        // the strip reaches the bottom of the screen: the gesture bar's space is under its buttons, not under the keys
+        // under the keys: the dock of the keyboard's own buttons; the strip reaches the bottom of the screen, the gesture bar's
+        // space is under the dock, not under the keys
+        val strip = dock()
         root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (40 * d).roundToInt()))
         spacer = strip
         emojiPanel = null
@@ -348,6 +248,21 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         return root
     }
 
+    /** The dock under the keys, as the toolbars of the Opensolr apps: emoji, settings, Opensolr, hide the keyboard. */
+    private fun dock(): DockView = DockView(this, listOf(
+        DockView.Button(DockView.Icon.EMOJI) { toggleEmoji() },
+        DockView.Button(DockView.Icon.SETTINGS) {
+            startActivity(android.content.Intent(this, SettingsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        },
+        DockView.Button(DockView.Icon.OPENSOLR) {
+            runCatching {
+                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://opensolr.com"))
+                    .addCategory(android.content.Intent.CATEGORY_BROWSABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        },
+        DockView.Button(DockView.Icon.HIDE) { requestHideSelf(0) },
+    ), { feedback.key(Feedback.Kind.STANDARD) }) { v, e -> forwardToKeys(v, e) }.apply { top = DOCK_TOP_DP * d }
+
     /** The radius of the screen's bottom corners, as the phone reports it (0 where it does not). */
     private fun screenCorner(): Float {
         if (android.os.Build.VERSION.SDK_INT < 31) return 0f
@@ -363,15 +278,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val h = FloatHost(this, root, prefs)
         root.addView(GripView(this, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
             0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_GRIP_DP * d).roundToInt()))
-        // under the keys: emoji on the left, the hide chevron on the right
-        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        strip.addView(SmileyView(this, glass, kb.colorText, FLOAT_CORNER_DP * d, DISC_DP * d, { feedback.key(Feedback.Kind.STANDARD) }) { toggleEmoji() },
-            LinearLayout.LayoutParams((64 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-        val middle = View(this)
-        middle.setOnTouchListener { v, e -> forwardToKeys(v, e) }
-        strip.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).apply { weight = 1f })
-        hideKey = HideKeyView(this, glass, kb.colorText, FLOAT_CORNER_DP * d, DISC_DP * d, { feedback.key(Feedback.Kind.STANDARD) }, { requestHideSelf(0) }) { v, e -> forwardToKeys(v, e) }
-        strip.addView(hideKey, LinearLayout.LayoutParams((64 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+        // under the keys: the dock of the keyboard's own buttons
+        val strip = dock()
         root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_STRIP_DP * d).roundToInt()))
         spacer = strip
         emojiPanel = null
@@ -515,8 +423,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** Keeps the keys above the gesture bar: real inset, never below a fixed minimum, plus the user's offset. */
     private fun applyBottomSpace() {
         val inset = window?.window?.decorView?.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
-        // floating, the keys are away from the gesture bar: the strip only holds the emoji and hide buttons
-        val h = if (floating) (FLOAT_STRIP_DP * d).roundToInt() else (40 * d).roundToInt() + max(inset, (24 * d).roundToInt()) + (prefs.bottomOffsetDp * d).roundToInt()
+        // the dock above the gesture bar (floating, the keys are away from it); the user's offset lifts both
+        val h = if (floating) (FLOAT_STRIP_DP * d).roundToInt()
+            else ((DOCK_TOP_DP + DockView.HEIGHT + 4) * d).roundToInt() + max(inset, (6 * d).roundToInt()) + (prefs.bottomOffsetDp * d).roundToInt()
         if (spacer.layoutParams.height != h) {
             spacer.layoutParams = spacer.layoutParams.apply { height = h }
             spacer.requestLayout()
@@ -821,17 +730,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val clip = clipNow()
         val items = ArrayList<BarView.Item>()
         if (empty) {
-            // nothing to suggest: the settings cog on the left, the clipboard to paste in the middle, the Opensolr logo on the right
-            items.add(BarView.Item(BarView.Kind.COG, "", {
-                startActivity(android.content.Intent(this, SettingsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            }))
+            // nothing to suggest: the clipboard to paste, if there is one
             if (clip != null) items.add(clipItem(clip))
-            items.add(BarView.Item(BarView.Kind.LOGO, "", {
-                runCatching {
-                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://opensolr.com"))
-                        .addCategory(android.content.Intent.CATEGORY_BROWSABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }))
         } else {
             p.search?.let { items.add(BarView.Item(BarView.Kind.SEARCH, it, p.searchTap)) }
             if (p.searchClose) items.add(BarView.Item(BarView.Kind.CLOSE, "×", { emojiSearch = null; updateShift(); updateBar() }))

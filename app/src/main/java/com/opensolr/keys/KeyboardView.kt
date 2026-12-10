@@ -64,7 +64,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     val colorText = if (dark) Color.WHITE else Color.BLACK
     val colorShadow = if (dark) Color.parseColor("#1A1A1C") else Color.parseColor("#898A8D")
     private val colorHighlight = Color.parseColor("#007AFF")
-    private val colorHint = Color.parseColor("#8E8E93")
+    private val colorHint = Color.parseColor("#4A4B50")
     private val colorBorder = Color.parseColor("#6E6E73")
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -73,6 +73,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = keyFace }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val rect = RectF()
+    private val glyph = android.graphics.Rect()
     private val path = Path()
 
     private var rows: List<List<Key>> = Layouts.rows(Mode.LETTERS)
@@ -331,15 +332,23 @@ class KeyboardView(ctx: Context) : View(ctx) {
         val ink = if (shiftOn) Color.BLACK else colorText
         when (k.type) {
             KType.CHAR -> {
-                text.color = ink
-                text.textSize = k.h * 0.6f
-                val s = if (mode == Mode.LETTERS && shift != Shift.OFF) k.text.uppercase() else k.text
-                c.drawText(s, cx, cy - (text.descent() + text.ascent()) / 2, text)
                 val hint = if (mode == Mode.LETTERS) Accents.hint(k.text) else null
+                // a key with a symbol carries its letter a little smaller and higher, so the symbol has the corner to itself
+                text.color = ink
+                text.textSize = k.h * (if (hint != null) LETTER_WITH_HINT else 0.6f)
+                val s = if (mode == Mode.LETTERS && shift != Shift.OFF) k.text.uppercase() else k.text
+                val lift = if (hint != null) k.h * LETTER_LIFT else 0f
+                c.drawText(s, cx, cy - (text.descent() + text.ascent()) / 2 - lift, text)
                 if (hint != null) {
+                    // in the bottom right corner, wholly under the letter's baseline, where it touches no stroke of the letter;
+                    // a letter with a tail below the line (g j p q y) has its top right corner free instead
+                    text.getTextBounds(s, 0, s.length, glyph)
+                    val tail = glyph.bottom > text.textSize * TAIL
                     text.color = colorHint
-                    text.textSize = k.h * 0.24f
-                    c.drawText(hint, k.x + k.w - 5 * d - text.measureText(hint) / 2, k.y + 4 * d - text.ascent(), text)
+                    text.textSize = k.h * HINT_SIZE
+                    val hx = k.x + k.w - 5 * d - text.measureText(hint) / 2
+                    if (tail) c.drawText(hint, hx, k.y + k.h * HINT_BOTTOM - text.ascent(), text)
+                    else c.drawText(hint, hx, k.y + k.h * (1 - HINT_BOTTOM) - text.descent(), text)
                 }
             }
             KType.SPACE, KType.MODE, KType.ENTER -> {
@@ -671,6 +680,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val TARGET_SIGMA = 0.35f
         /** Every letter keeps some chance, so an unexpected letter is still typed from its own key. */
         const val LIKELY_FLOOR = 0.03f
+        /** A letter key's symbol: its size, and its distance from the key's bottom, in key heights; the letter above it. */
+        const val HINT_SIZE = 0.23f
+        const val HINT_BOTTOM = 0.05f
+        const val LETTER_WITH_HINT = 0.57f
+        const val LETTER_LIFT = 0.03f
+        /** How far below the line a letter must reach, in its own size, to count as having a tail. */
+        const val TAIL = 0.12f
         /** Screens at least this wide on their short side get the split keyboard. */
         const val SPLIT_MIN_DP = 600
         /** The gap between split keys, as a share of a key's width (the Samsung keyboard's). */

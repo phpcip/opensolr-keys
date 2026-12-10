@@ -59,7 +59,9 @@ class Glass(private val d: Float, private val fill: Int, private val pressFill: 
             Color.blue(a) + ((Color.blue(b) - Color.blue(a)) * t).toInt()
         )
 
-        /** The glass of the light keyboard: white over the keys' grey, grey under the finger, a grey rim. */
-        fun forKeys(d: Float, kb: KeyboardView) = Glass(d, Color.argb(0xB3, 0xFF, 0xFF, 0xFF), kb.colorSpecial, kb.colorSpecial)
+        /** Silver glass, cool like the keys' grey it sits on: the suggestion bar and the dock of buttons. */
+        val SILVER = Color.parseColor("#ECEEF2")
+        val SILVER_RIM = Color.parseColor("#BFC4CC")
+        fun silver(d: Float) = Glass(d, SILVER, SILVER, SILVER_RIM)
     }
 }
