@@ -620,12 +620,15 @@ class KeyboardView(ctx: Context) : View(ctx) {
         // only the alternatives: the key's own letter is what a plain tap already gives
         val chars = alts
         previewView.clear()
-        accentView.setup(chars.map { it.toString() }, unit, keyH * 1.1f, keyH * 0.5f)
+        // a long row (the dot's twelve) narrows its cells to fit between the keyboard's edges: nothing leaves the screen
+        val room = width - 2 * side - accentView.pad * 2
+        val cellW = min(unit, room / chars.length)
+        accentView.setup(chars.map { it.toString() }, cellW, keyH * 1.1f, min(keyH * 0.5f, cellW * 0.75f))
         val pw = accentView.cellW * chars.length + accentView.pad * 2
-        accentLeft = min(max(k.x - accentView.pad, side), width - side - pw)
+        accentLeft = (k.x - accentView.pad).coerceIn(side, max(side, width - side - pw))
         getLocationInWindow(winPos)
         val px = (winPos[0] + accentLeft).roundToInt()
-        val py = (winPos[1] + k.y - keyH * 1.1f - accentView.pad * 2 - 4 * d).roundToInt()
+        val py = (winPos[1] + k.y - keyH * 1.1f - accentView.pad * 2 - 4 * d).roundToInt().coerceAtLeast(0)
         val ph = (keyH * 1.1f + accentView.pad * 2).roundToInt()
         accentSlid = false
         accentView.select(Accents.defaultIndex(k.text, chars))
@@ -651,7 +654,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
         getLocationInWindow(winPos)
         val wx = winPos[0]; val wy = winPos[1] - above
         val ww = width; val wh = height + above
-        previewView.set(label, k.w, stem, keyH * 1.15f * s, k.x + k.w / 2 - pw / 2, above + k.y + k.h - ph, pw, ph)
+        // centred over the key; a key at the keyboard's edge gets a body that starts at its outer side and widens inwards
+        val centred = k.x + k.w / 2 - pw / 2
+        val flush = when { centred < 0f -> -1; centred + pw > width -> 1; else -> 0 }
+        val bx = when (flush) { -1 -> k.x; 1 -> k.x + k.w - pw; else -> centred }
+        previewView.set(label, k.w, stem, keyH * 1.15f * s, bx, above + k.y + k.h - ph, pw, ph, flush)
         if (!preview.isShowing) { preview.width = ww; preview.height = wh; preview.contentView = previewView; preview.showAtLocation(this, android.view.Gravity.NO_GRAVITY, wx, wy) }
         else if (wx != previewX || wy != previewY || ww != preview.width || wh != preview.height) preview.update(wx, wy, ww, wh)
         previewX = wx; previewY = wy
@@ -712,9 +719,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = keyFace }
         private val shape = Path()
-        private var shapeW = -1f; private var shapeH = -1f; private var shapeKey = -1f; private var shapeStem = -1f
-        fun set(l: String, w: Float, stem: Float, f: Float, x: Float, y: Float, pw: Float, ph: Float) {
-            label = l; keyW = w; stemH = stem; fontPx = f; left = x; top0 = y; bw = pw; bh = ph; shown = true
+        private var shapeW = -1f; private var shapeH = -1f; private var shapeKey = -1f; private var shapeStem = -1f; private var shapeFlush = 0
+        /** -1: the stem runs down the body's left side, 1: its right side, 0: under the middle. */
+        private var flush = 0
+        fun set(l: String, w: Float, stem: Float, f: Float, x: Float, y: Float, pw: Float, ph: Float, side: Int) {
+            label = l; keyW = w; stemH = stem; fontPx = f; left = x; top0 = y; bw = pw; bh = ph; flush = side; shown = true
         }
         fun clear() { if (shown) { shown = false; invalidate() } }
         override fun onDraw(c: Canvas) {
@@ -725,18 +734,29 @@ class KeyboardView(ctx: Context) : View(ctx) {
             val r = 8 * d
             // the outline is made once per size: the same outline drawn again is drawn from what the GPU already has
             val path = shape
-            if (w != shapeW || h != shapeH || keyW != shapeKey || stemH != shapeStem) {
-            shapeW = w; shapeH = h; shapeKey = keyW; shapeStem = stemH
+            if (w != shapeW || h != shapeH || keyW != shapeKey || stemH != shapeStem || flush != shapeFlush) {
+            shapeW = w; shapeH = h; shapeKey = keyW; shapeStem = stemH; shapeFlush = flush
+            val kx0 = when (flush) { -1 -> 0f; 1 -> w - keyW; else -> (w - keyW) / 2 }; val kx1 = kx0 + keyW
             path.reset()
             path.moveTo(r, top); path.lineTo(w - r, top); path.quadTo(w, top, w, top + r)
-            path.lineTo(w, bodyBottom - r); path.quadTo(w, bodyBottom, w - r, bodyBottom)
-            val kx0 = (w - keyW) / 2; val kx1 = kx0 + keyW
-            path.lineTo(kx1 + r, bodyBottom); path.quadTo(kx1, bodyBottom, kx1, bodyBottom + r)
-            path.lineTo(kx1, h - radius); path.quadTo(kx1, h, kx1 - radius, h)
-            path.lineTo(kx0 + radius, h); path.quadTo(kx0, h, kx0, h - radius)
-            path.lineTo(kx0, bodyBottom + r); path.quadTo(kx0, bodyBottom, kx0 - r, bodyBottom)
-            path.lineTo(r, bodyBottom); path.quadTo(0f, bodyBottom, 0f, bodyBottom - r)
-            path.lineTo(0f, top + r); path.quadTo(0f, top, r, top); path.close()
+            if (flush == 1) {
+                // the body's right side runs straight down into the stem's
+                path.lineTo(w, h - radius); path.quadTo(w, h, w - radius, h)
+            } else {
+                path.lineTo(w, bodyBottom - r); path.quadTo(w, bodyBottom, w - r, bodyBottom)
+                path.lineTo(kx1 + r, bodyBottom); path.quadTo(kx1, bodyBottom, kx1, bodyBottom + r)
+                path.lineTo(kx1, h - radius); path.quadTo(kx1, h, kx1 - radius, h)
+            }
+            if (flush == -1) {
+                path.lineTo(radius, h); path.quadTo(0f, h, 0f, h - radius)
+                path.lineTo(0f, top + r); path.quadTo(0f, top, r, top)
+            } else {
+                path.lineTo(kx0 + radius, h); path.quadTo(kx0, h, kx0, h - radius)
+                path.lineTo(kx0, bodyBottom + r); path.quadTo(kx0, bodyBottom, kx0 - r, bodyBottom)
+                path.lineTo(r, bodyBottom); path.quadTo(0f, bodyBottom, 0f, bodyBottom - r)
+                path.lineTo(0f, top + r); path.quadTo(0f, top, r, top)
+            }
+            path.close()
             }
             p.color = colorKey; p.style = Paint.Style.FILL
             c.drawPath(path, p)
