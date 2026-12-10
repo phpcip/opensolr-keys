@@ -1089,7 +1089,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** Keys' thread. */
     private fun showEmoji() {
         kb.dismissPopups()
-        val panel = emojiPanel ?: EmojiPanel(this, kb, (kb.keyboardHeight() * 1.2f).toInt(), { prefs.recentEmoji }, { e ->
+        // exactly the keys' height: the keyboard keeps its size when the emoji take the place of the keys
+        val panel = emojiPanel ?: EmojiPanel(this, kb, kb.keyboardHeight(), { prefs.recentEmoji }, { e ->
             feedback.key(Feedback.Kind.STANDARD)
             work.post { commitEmoji(e) }
         }, { feedback.key(Feedback.Kind.STANDARD); hideEmoji(); work.post { updateBar() } }, {
