@@ -34,7 +34,6 @@
     <string name="s_balloon_on">按键气泡</string>
     <string name="s_preview">按键气泡停留时间</string>
     <string name="s_balloon">气泡大小</string>
-    <string name="s_backup">备份</string>
     <string name="s_backup_hint">将所有设置、保留的词和最近使用的表情保存到文件，然后在另一部手机上加载该文件。</string>
     <string name="s_export">导出设置</string>
     <string name="s_import">导入设置</string>
@@ -48,4 +47,11 @@
     <string name="s_code_label">验证码</string>
     <string name="s_codes_fill">自动填写验证码</string>
     <string name="s_codes_fill_hint">获取的验证码会填入当前打开的验证码栏（原有内容会被替换）并确认，就像按下回车一样。</string>
+    <string name="sec_setup">启用</string>
+    <string name="sec_autocorrect">自动更正</string>
+    <string name="sec_size">大小和位置</string>
+    <string name="sec_keys">按键</string>
+    <string name="sec_sound">声音和振动</string>
+    <string name="sec_codes">登录验证码</string>
+    <string name="sec_backup">备份和重置</string>
 </resources>

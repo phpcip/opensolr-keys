@@ -82,6 +82,11 @@ class Prefs(ctx: Context) {
             .remove("sound").remove("volume").remove("langs").remove("codes").remove("codes_fill").apply()
     }
 
+    /** The settings sections left open, remembered between visits. */
+    var settingsOpen: Set<String>
+        get() = sp.getStringSet("settings_open", null) ?: emptySet()
+        set(v) = sp.edit().putStringSet("settings_open", v).apply()
+
     /** Every emoji ever picked, the latest first; shown in the Recent tab of the picker. */
     var recentEmoji: List<String>
         get() = sp.getString("recent_emoji", "")!!.split('\u0001').filter { it.isNotEmpty() }

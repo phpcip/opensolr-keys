@@ -34,7 +34,6 @@
     <string name="s_balloon_on">Tastenballon</string>
     <string name="s_preview">Tastenballon bleibt</string>
     <string name="s_balloon">Größe des Tastenballons</string>
-    <string name="s_backup">Sicherung</string>
     <string name="s_backup_hint">Alle Einstellungen, behaltenen Wörter und zuletzt verwendeten Emoji in einer Datei speichern und auf einem anderen Telefon laden.</string>
     <string name="s_export">Einstellungen exportieren</string>
     <string name="s_import">Einstellungen importieren</string>
@@ -48,4 +47,11 @@
     <string name="s_code_label">Code</string>
     <string name="s_codes_fill">Codes selbst eintragen</string>
     <string name="s_codes_fill_hint">Ein erkannter Code wird in das offene Codefeld geschrieben (der bisherige Inhalt wird ersetzt) und bestätigt, als hättest du Enter gedrückt.</string>
+    <string name="sec_setup">Einrichten</string>
+    <string name="sec_autocorrect">Autokorrektur</string>
+    <string name="sec_size">Größe und Position</string>
+    <string name="sec_keys">Tastendruck</string>
+    <string name="sec_sound">Ton und Vibration</string>
+    <string name="sec_codes">Anmeldecodes</string>
+    <string name="sec_backup">Sicherung und Zurücksetzen</string>
 </resources>

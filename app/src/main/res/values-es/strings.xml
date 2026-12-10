@@ -34,7 +34,6 @@
     <string name="s_balloon_on">Globo de la tecla</string>
     <string name="s_preview">El globo de la tecla permanece</string>
     <string name="s_balloon">Tamaño del globo</string>
-    <string name="s_backup">Copia de seguridad</string>
     <string name="s_backup_hint">Guarda todos los ajustes, las palabras conservadas y los emoji recientes en un archivo y cárgalo en otro teléfono.</string>
     <string name="s_export">Exportar ajustes</string>
     <string name="s_import">Importar ajustes</string>
@@ -48,4 +47,11 @@
     <string name="s_code_label">Código</string>
     <string name="s_codes_fill">Escribir los códigos solo</string>
     <string name="s_codes_fill_hint">El código capturado se escribe en el campo de código abierto (lo que había se reemplaza) y se confirma, como si pulsaras Intro.</string>
+    <string name="sec_setup">Activación</string>
+    <string name="sec_autocorrect">Autocorrección</string>
+    <string name="sec_size">Tamaño y posición</string>
+    <string name="sec_keys">Pulsación de teclas</string>
+    <string name="sec_sound">Sonido y vibración</string>
+    <string name="sec_codes">Códigos de inicio de sesión</string>
+    <string name="sec_backup">Copia de seguridad y restablecer</string>
 </resources>

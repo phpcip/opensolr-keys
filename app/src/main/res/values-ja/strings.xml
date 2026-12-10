@@ -34,7 +34,6 @@
     <string name="s_balloon_on">キーの吹き出し</string>
     <string name="s_preview">キーの吹き出しの表示時間</string>
     <string name="s_balloon">吹き出しの大きさ</string>
-    <string name="s_backup">バックアップ</string>
     <string name="s_backup_hint">すべての設定、残した単語、最近使った絵文字をファイルに保存し、別の電話で読み込みます。</string>
     <string name="s_export">設定をエクスポート</string>
     <string name="s_import">設定をインポート</string>
@@ -48,4 +47,11 @@
     <string name="s_code_label">コード</string>
     <string name="s_codes_fill">コードを自動入力</string>
     <string name="s_codes_fill_hint">取得したコードを開いているコード欄に入力し（既存の内容は置き換え）、Enterを押したように確定します。</string>
+    <string name="sec_setup">セットアップ</string>
+    <string name="sec_autocorrect">自動修正</string>
+    <string name="sec_size">サイズと位置</string>
+    <string name="sec_keys">キーの押下</string>
+    <string name="sec_sound">サウンドと振動</string>
+    <string name="sec_codes">ログインコード</string>
+    <string name="sec_backup">バックアップとリセット</string>
 </resources>

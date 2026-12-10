@@ -34,7 +34,6 @@
     <string name="s_balloon_on">Balonul tastei</string>
     <string name="s_preview">Balonul tastei rămâne</string>
     <string name="s_balloon">Mărimea balonului</string>
-    <string name="s_backup">Backup</string>
     <string name="s_backup_hint">Salvează toate setările, cuvintele păstrate și emoji-urile recente într-un fișier, apoi încarcă fișierul pe alt telefon.</string>
     <string name="s_export">Exportă setările</string>
     <string name="s_import">Importă setările</string>
@@ -48,4 +47,11 @@
     <string name="s_code_label">Cod</string>
     <string name="s_codes_fill">Completează codurile singur</string>
     <string name="s_codes_fill_hint">Codul prins e scris în câmpul de cod deschis (ce era acolo se șterge) și confirmat, ca și cum ai apăsa Enter.</string>
+    <string name="sec_setup">Pornire</string>
+    <string name="sec_autocorrect">Autocorectare</string>
+    <string name="sec_size">Mărime și poziție</string>
+    <string name="sec_keys">Apăsarea tastelor</string>
+    <string name="sec_sound">Sunet și vibrație</string>
+    <string name="sec_codes">Coduri de autentificare</string>
+    <string name="sec_backup">Backup și resetare</string>
 </resources>

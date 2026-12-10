@@ -5,4 +5,8 @@
     <color name="fg_muted">#FFB0B0B0</color>
     <color name="line">#FF333333</color>
     <color name="card">#FF1E1E1E</color>
+    <color name="section_accent">#FFE0703A</color>
+    <color name="section_band">#2EE0703A</color>
+    <color name="section_rim">#FF3A3632</color>
+    <color name="section_press">#1FFFFFFF</color>
 </resources>

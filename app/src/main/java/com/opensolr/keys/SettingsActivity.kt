@@ -41,6 +41,8 @@ class SettingsActivity : Activity() {
             insets
         }
 
+        bindSections()
+
         findViewById<android.view.View>(R.id.btn_enable).setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
@@ -114,6 +116,30 @@ class SettingsActivity : Activity() {
 
     private var binding = false
 
+    /**
+     * Each section is a band that opens and folds what is under it, as in Opensolr Photos; the open ones are remembered.
+     * Until the keyboard is turned on, its setup stays open.
+     */
+    private fun bindSections() {
+        val on = (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).enabledInputMethodList.any { it.packageName == packageName }
+        val open = prefs.settingsOpen
+        for ((key, head, body) in SECTIONS) {
+            val h = findViewById<TextView>(head)
+            val b = findViewById<android.view.View>(body)
+            fun show(o: Boolean) {
+                b.visibility = if (o) android.view.View.VISIBLE else android.view.View.GONE
+                h.setCompoundDrawablesRelativeWithIntrinsicBounds(if (o) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, 0, 0, 0)
+            }
+            show(key in open || (key == "setup" && !on))
+            h.setOnClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                val now = b.visibility != android.view.View.VISIBLE
+                show(now)
+                prefs.settingsOpen = if (now) prefs.settingsOpen + key else prefs.settingsOpen - key
+            }
+        }
+    }
+
     @Deprecated("Activity result API of the platform Activity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -166,6 +192,16 @@ class SettingsActivity : Activity() {
     }
 
     private companion object {
+        val SECTIONS = listOf(
+            Triple("setup", R.id.head_setup, R.id.body_setup),
+            Triple("autocorrect", R.id.head_autocorrect, R.id.body_autocorrect),
+            Triple("size", R.id.head_size, R.id.body_size),
+            Triple("keys", R.id.head_keys, R.id.body_keys),
+            Triple("sound", R.id.head_sound, R.id.body_sound),
+            Triple("codes", R.id.head_codes, R.id.body_codes),
+            Triple("backup", R.id.head_backup, R.id.body_backup),
+            Triple("updates", R.id.head_updates, R.id.body_updates),
+        )
         const val REQ_EXPORT = 1
         const val REQ_IMPORT = 2
         const val MAX_FILE = 8 * 1024 * 1024

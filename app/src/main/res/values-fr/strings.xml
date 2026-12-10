@@ -34,7 +34,6 @@
     <string name="s_balloon_on">Bulle de la touche</string>
     <string name="s_preview">La bulle de la touche reste</string>
     <string name="s_balloon">Taille de la bulle</string>
-    <string name="s_backup">Sauvegarde</string>
     <string name="s_backup_hint">Enregistrez tous les réglages, les mots conservés et les emoji récents dans un fichier, puis chargez ce fichier sur un autre téléphone.</string>
     <string name="s_export">Exporter les réglages</string>
     <string name="s_import">Importer les réglages</string>
@@ -48,4 +47,11 @@
     <string name="s_code_label">Code</string>
     <string name="s_codes_fill">Saisir les codes tout seul</string>
     <string name="s_codes_fill_hint">Le code récupéré est saisi dans le champ de code ouvert (son contenu est remplacé) et validé, comme si vous appuyiez sur Entrée.</string>
+    <string name="sec_setup">Activation</string>
+    <string name="sec_autocorrect">Correction automatique</string>
+    <string name="sec_size">Taille et position</string>
+    <string name="sec_keys">Appui sur les touches</string>
+    <string name="sec_sound">Son et vibration</string>
+    <string name="sec_codes">Codes de connexion</string>
+    <string name="sec_backup">Sauvegarde et réinitialisation</string>
 </resources>

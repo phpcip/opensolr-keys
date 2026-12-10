@@ -34,7 +34,6 @@
     <string name="s_balloon_on">Key balloon</string>
     <string name="s_preview">Key balloon stays</string>
     <string name="s_balloon">Key balloon size</string>
-    <string name="s_backup">Backup</string>
     <string name="s_backup_hint">Save every setting, your kept words and recent emoji to a file, then load that file on another phone.</string>
     <string name="s_export">Export settings</string>
     <string name="s_import">Import settings</string>
@@ -48,4 +47,11 @@
     <string name="s_code_label">Code</string>
     <string name="s_codes_fill">Fill codes in by themselves</string>
     <string name="s_codes_fill_hint">A caught code is typed into the code field that is open (whatever it held is replaced) and confirmed, as if you pressed Enter.</string>
+    <string name="sec_setup">Setup</string>
+    <string name="sec_autocorrect">Autocorrect</string>
+    <string name="sec_size">Size and position</string>
+    <string name="sec_keys">Key press</string>
+    <string name="sec_sound">Sound and vibration</string>
+    <string name="sec_codes">Login codes</string>
+    <string name="sec_backup">Backup and reset</string>
 </resources>
