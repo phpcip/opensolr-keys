@@ -27,9 +27,8 @@ class DockView(
     private val longPressMs: () -> Long,
     /** A touch on the band away from the buttons, handed to the keys. */
     private val forward: (View, MotionEvent) -> Boolean,
-    /** The floating keyboard: a resize button in the bottom left corner, dragged by ([dx], [dy]), then let go. */
-    private val onResize: ((Float, Float) -> Unit)? = null,
-    private val onResized: () -> Unit = {}
+    /** Room left free at the left end, in dp: the floating keyboard's resize line sits in that corner. */
+    private val cornerRoom: Float = 0f
 ) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val glass = Glass.silver(d)
@@ -46,7 +45,7 @@ class DockView(
     /** The band's distance from the view's top. */
     var top = 4 * d
 
-    /** 0 none, 1 emoji, 2 hide, 3 resize. */
+    /** 0 none, 1 emoji, 2 hide. */
     private var held = 0
     private var heldUntil = 0L
     private var handed = false
@@ -148,29 +147,14 @@ class DockView(
 
     private fun layoutBand() { band.set(0f, top, width.toFloat(), top + HEIGHT * d) }
 
-    /** The button [which] at its place on the band: resize (floating only) at the far left, emoji next, hide at the far right. */
+    /** The button [which] at its place on the band: emoji at the far left, hide at the far right. */
     private fun cellOf(which: Int, out: RectF) {
         val w = BUTTON * d; val m = MARGIN * d
-        val rw = if (onResize != null) RESIZE_W * d + m else 0f
-        when (which) {
-            RESIZE -> out.set(m, band.top + 2 * d, m + RESIZE_W * d, band.bottom - 2 * d)
-            EMOJI -> out.set(m + rw, band.top + 2 * d, m + rw + w, band.bottom - 2 * d)
-            else -> out.set(band.right - m - w, band.top + 2 * d, band.right - m, band.bottom - 2 * d)
-        }
+        val t = band.top + 2 * d; val b = band.bottom - 2 * d
+        if (which == EMOJI) out.set(m + cornerRoom * d, t, m + cornerRoom * d + w, b) else out.set(band.right - m - w, t, band.right - m, b)
     }
 
-    private val buttons: IntArray get() = if (onResize != null) intArrayOf(RESIZE, EMOJI, HIDE) else intArrayOf(EMOJI, HIDE)
-
-    /** The resize mark: a double arrow from the bottom left corner to the top right one. */
-    private fun resizeMark(c: Canvas, cx: Float, cy: Float, ink: Int) {
-        val k = ICON * d * 0.36f
-        stroke.color = ink; stroke.strokeWidth = 2f * d
-        c.drawLine(cx - k, cy + k, cx + k, cy - k, stroke)
-        val a = k * 0.62f
-        path.reset(); path.moveTo(cx - k, cy + k - a); path.lineTo(cx - k, cy + k); path.lineTo(cx - k + a, cy + k)
-        path.moveTo(cx + k - a, cy - k); path.lineTo(cx + k, cy - k); path.lineTo(cx + k, cy - k + a)
-        c.drawPath(path, stroke)
-    }
+    private val buttons = intArrayOf(EMOJI, HIDE)
 
     override fun onDraw(c: Canvas) {
         layoutBand()
@@ -181,11 +165,7 @@ class DockView(
             if (on) c.drawRoundRect(cell, CELL_RADIUS * d, CELL_RADIUS * d, press)
             else buttonGlass.round(c, cell, CELL_RADIUS * d, false)
             val ink = if (on) Color.WHITE else INK
-            when (which) {
-                EMOJI -> smiley(c, cell.centerX(), cell.centerY(), ink)
-                HIDE -> chevron(c, cell.centerX(), cell.centerY(), ink)
-                else -> resizeMark(c, cell.centerX(), cell.centerY(), ink)
-            }
+            if (which == EMOJI) smiley(c, cell.centerX(), cell.centerY(), ink) else chevron(c, cell.centerX(), cell.centerY(), ink)
         }
     }
 
@@ -213,28 +193,13 @@ class DockView(
         if (y < band.top - 4 * d) return 0
         for (which in buttons) {
             cellOf(which, cell)
-            val pad = if (which == RESIZE) 2 * d else 6 * d
-            if (x >= cell.left - pad && x < cell.right + pad) return which
+            if (x >= cell.left - 6 * d && x < cell.right + 6 * d) return which
         }
         return 0
     }
 
-    private var lastRawX = 0f
-    private var lastRawY = 0f
-
     override fun onTouchEvent(e: MotionEvent): Boolean {
         fingerX = e.x; fingerY = e.y
-        // the resize button: the finger's moves go to the keyboard's size, nothing else
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && onResize != null && at(e.x, e.y) == RESIZE) {
-            held = RESIZE; handed = false; lastRawX = e.rawX; lastRawY = e.rawY; onDown(); invalidate()
-        }
-        if (held == RESIZE && !handed) {
-            when (e.actionMasked) {
-                MotionEvent.ACTION_MOVE -> { onResize?.invoke(e.rawX - lastRawX, e.rawY - lastRawY); lastRawX = e.rawX; lastRawY = e.rawY }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { held = 0; invalidate(); onResized() }
-            }
-            return true
-        }
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             val which = at(e.x, e.y)
             handed = which == 0
@@ -272,9 +237,6 @@ class DockView(
         const val HEIGHT = 36f
         private const val EMOJI = 1
         private const val HIDE = 2
-        private const val RESIZE = 3
-        /** The floating keyboard's resize button, in the bottom left corner, in dp. */
-        private const val RESIZE_W = 40f
         /** Each button's width, and its distance from its side of the screen, in dp. */
         private const val BUTTON = 56f
         private const val MARGIN = 4f

@@ -22,9 +22,29 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     private var fy = prefs.floatY / 1000f
     /** The panel's width against its smallest; the keys grow with it (set by the keyboard). */
     var scale = 1f
-    /** While the bottom left corner is dragged, the top right one stays put: its place, or NaN. */
-    private var holdRight = Float.NaN
-    private var holdTop = Float.NaN
+    /** The panel's corner radius: the resize line in its bottom left corner runs along it. */
+    var radius = 0f
+        set(v) { field = v; mark = null; invalidate() }
+    /** The resize line's colour (the grip's), and its colour while pulled. */
+    var markColor = 0
+    var markPressed = 0
+    /** The bottom left corner pulled by ([dx], [dy]); let go; first touched. */
+    var onResize: ((Int, Float, Float) -> Unit)? = null
+    var onResized: () -> Unit = {}
+    var onGrab: () -> Unit = {}
+
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    /** The line, drawn as for the top left corner and mirrored to the bottom left one. */
+    private var mark: android.graphics.Path? = null
+    /** Whether the corner is being pulled. */
+    private var pulled = false
+    private var lastX = 0f
+    private var lastY = 0f
+
+    /** While a corner is dragged, the opposite one stays put: which one ([Corner]), and its place (NaN when none is). */
+    private var holdCorner = Corner.TOP_RIGHT
+    private var holdX = Float.NaN
+    private var holdY = Float.NaN
 
     init {
         addView(panel, LayoutParams(0, LayoutParams.WRAP_CONTENT))
@@ -42,10 +62,12 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         panel.layout(0, 0, panel.measuredWidth, panel.measuredHeight)
-        if (!holdRight.isNaN()) {
-            // resizing: the top right corner where it was, the shares worked out again from it
-            val x = (holdRight - panel.width).coerceIn(margin, margin + roomX())
-            val y = holdTop.coerceIn(topEdge(), topEdge() + roomY())
+        if (!holdX.isNaN()) {
+            // resizing: the held corner where it was, the shares worked out again from it
+            val right = holdCorner == Corner.TOP_RIGHT || holdCorner == Corner.BOTTOM_RIGHT
+            val bottom = holdCorner == Corner.BOTTOM_LEFT || holdCorner == Corner.BOTTOM_RIGHT
+            val x = (if (right) holdX - panel.width else holdX).coerceIn(margin, margin + roomX())
+            val y = (if (bottom) holdY - panel.height else holdY).coerceIn(topEdge(), topEdge() + roomY())
             val rx = roomX(); val ry = roomY()
             fx = if (rx > 0f) (x - margin) / rx else 0.5f
             fy = if (ry > 0f) (y - topEdge()) / ry else 1f
@@ -65,9 +87,15 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
         return minOf(byWidth, byHeight).coerceAtLeast(1f)
     }
 
-    /** The bottom left corner is being dragged: the panel grows or shrinks from its top right corner. */
-    fun holdCorner() {
-        if (holdRight.isNaN()) { holdRight = panel.translationX + panel.width; holdTop = panel.translationY }
+    /** The [dragged] corner is being pulled: the panel grows or shrinks from the opposite one, which stays put. */
+    fun holdCorner(dragged: Int) {
+        if (holdX.isNaN()) {
+            holdCorner = Corner.opposite(dragged)
+            val right = holdCorner == Corner.TOP_RIGHT || holdCorner == Corner.BOTTOM_RIGHT
+            val bottom = holdCorner == Corner.BOTTOM_LEFT || holdCorner == Corner.BOTTOM_RIGHT
+            holdX = panel.translationX + if (right) panel.width.toFloat() else 0f
+            holdY = panel.translationY + if (bottom) panel.height.toFloat() else 0f
+        }
         requestLayout()
     }
 
@@ -82,6 +110,53 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     private fun place(fx: Float, fy: Float) {
         panel.translationX = margin + roomX() * fx.coerceIn(0f, 1f)
         panel.translationY = topEdge() + roomY() * fy.coerceIn(0f, 1f)
+        // the corner lines are drawn here, over the panel: they follow it
+        invalidate()
+    }
+
+    /** The line as for the top left corner: down the side, round the corner concentric with the panel's own, along the top. */
+    private fun markPath(): android.graphics.Path = mark ?: android.graphics.Path().also { p ->
+        val i = MARK_INSET * d; val len = MARK_LEN * d
+        val r = (radius - i).coerceIn(4 * d, len - i)
+        p.moveTo(i, len); p.lineTo(i, i + r)
+        p.arcTo(RectF(i, i, i + 2 * r, i + 2 * r), 180f, 90f, false)
+        p.lineTo(len, i)
+        mark = p
+    }
+
+    override fun dispatchDraw(c: Canvas) {
+        super.dispatchDraw(c)
+        if (onResize == null || panel.width == 0) return
+        markPaint.color = if (pulled) markPressed else markColor
+        markPaint.strokeWidth = MARK_WIDTH * d
+        c.save()
+        c.translate(panel.translationX, panel.translationY + panel.height)
+        c.scale(1f, -1f)
+        c.drawPath(markPath(), markPaint)
+        c.restore()
+    }
+
+    /** Whether ([x], [y]) is in the bottom left corner, where the line is. */
+    private fun onCorner(x: Float, y: Float): Boolean {
+        val lx = x - panel.translationX; val ly = y - panel.translationY
+        val z = MARK_LEN * d
+        return lx >= 0 && lx < z && ly <= panel.height && ly > panel.height - z
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked != MotionEvent.ACTION_DOWN || onResize == null || !onCorner(e.x, e.y)) return false
+        pulled = true; lastX = e.rawX; lastY = e.rawY
+        onGrab(); invalidate()
+        return true
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!pulled) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> { onResize?.invoke(Corner.BOTTOM_LEFT, e.rawX - lastX, e.rawY - lastY); lastX = e.rawX; lastY = e.rawY }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pulled = false; invalidate(); onResized() }
+        }
+        return true
     }
 
     /**
@@ -100,7 +175,7 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 
     /** The finger let go: the place is kept for the next time. */
     fun keep() {
-        holdRight = Float.NaN; holdTop = Float.NaN
+        holdX = Float.NaN; holdY = Float.NaN
         prefs.floatX = (fx * 1000).roundToInt()
         prefs.floatY = (fy * 1000).roundToInt()
         prefs.floatScale = (scale * 1000).roundToInt()
@@ -109,7 +184,21 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 
     private companion object {
         const val WIDTH_SHARE = 0.55f
+        /** The corner line: its distance from the panel's edges, how far along each side it reaches (also the corner a
+         *  touch pulls), its stroke (the grip's thickness), in dp. */
+        const val MARK_INSET = 6f
+        const val MARK_LEN = 28f
+        const val MARK_WIDTH = 4f
     }
+}
+
+/** The four corners of the floating keyboard (the bottom left one resizes it). */
+object Corner {
+    const val TOP_LEFT = 0
+    const val TOP_RIGHT = 1
+    const val BOTTOM_LEFT = 2
+    const val BOTTOM_RIGHT = 3
+    fun opposite(c: Int) = 3 - c
 }
 
 /** The grip on top of the floating keyboard: a short bar to drag the keyboard by. */
@@ -133,5 +222,10 @@ class GripView(ctx: Context, pill: Int, private val onDrag: (Float, Float) -> Un
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onDrop()
         }
         return true
+    }
+
+    companion object {
+        /** The grip's height in dp. */
+        const val HEIGHT = 18f
     }
 }
