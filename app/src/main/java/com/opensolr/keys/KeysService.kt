@@ -257,6 +257,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         },
         onHide = { requestHideSelf(0) },
         onDown = { feedback.key(Feedback.Kind.STANDARD) },
+        longPressMs = { prefs.longPressMs.toLong() },
         forward = { v, e -> forwardToKeys(v, e) }
     ).apply { top = DOCK_TOP_DP * d }
 
