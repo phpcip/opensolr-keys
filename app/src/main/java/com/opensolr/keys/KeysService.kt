@@ -248,20 +248,17 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         return root
     }
 
-    /** The dock under the keys, as the toolbars of the Opensolr apps: emoji, settings, Opensolr, hide the keyboard. */
-    private fun dock(): DockView = DockView(this, listOf(
-        DockView.Button(DockView.Icon.EMOJI) { toggleEmoji() },
-        DockView.Button(DockView.Icon.SETTINGS) {
+    /** The dock under the keys: emoji at the far left (held, the keyboard's settings), hide at the far right. */
+    private fun dock(): DockView = DockView(this,
+        onEmoji = { toggleEmoji() },
+        onSettings = {
+            feedback.key(Feedback.Kind.STANDARD)
             startActivity(android.content.Intent(this, SettingsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         },
-        DockView.Button(DockView.Icon.OPENSOLR) {
-            runCatching {
-                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://opensolr.com"))
-                    .addCategory(android.content.Intent.CATEGORY_BROWSABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        },
-        DockView.Button(DockView.Icon.HIDE) { requestHideSelf(0) },
-    ), { feedback.key(Feedback.Kind.STANDARD) }) { v, e -> forwardToKeys(v, e) }.apply { top = DOCK_TOP_DP * d }
+        onHide = { requestHideSelf(0) },
+        onDown = { feedback.key(Feedback.Kind.STANDARD) },
+        forward = { v, e -> forwardToKeys(v, e) }
+    ).apply { top = DOCK_TOP_DP * d }
 
     /** The radius of the screen's bottom corners, as the phone reports it (0 where it does not). */
     private fun screenCorner(): Float {
