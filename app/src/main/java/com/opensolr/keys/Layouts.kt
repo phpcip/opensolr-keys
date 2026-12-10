@@ -45,6 +45,9 @@ object Accents {
 }
 
 object Layouts {
+    /** Shift and delete beside the seven letters, in letter widths: 45.67 against 33.47 on iOS 27. */
+    private const val SIDE_KEY = 1.365f
+
     private fun chars(s: String) = s.map { Key(KType.CHAR, it.toString()) }
 
     /** The rows for [mode]; [split] gives the bottom row a space bar in each half. */
@@ -61,7 +64,7 @@ object Layouts {
             chars("1234567890"),
             chars("qwertyuiop"),
             chars("asdfghjkl"),
-            listOf(Key(KType.SHIFT, weight = 1.3f)) + chars("zxcvbnm") + Key(KType.DELETE, weight = 1.3f),
+            listOf(Key(KType.SHIFT, weight = SIDE_KEY)) + chars("zxcvbnm") + Key(KType.DELETE, weight = SIDE_KEY),
             bottom("123")
         )
         // Both symbol pages keep the letters' five rows and their widths, so the keyboard does not change size between pages
@@ -69,7 +72,7 @@ object Layouts {
             chars("1234567890"),
             chars("-/:;()$&@\""),
             chars("#%*+=_~<>"),
-            listOf(Key(KType.MODE, "#+=", weight = 1.3f)) + chars(".,?!'^`") + Key(KType.DELETE, weight = 1.3f),
+            listOf(Key(KType.MODE, "#+=", weight = SIDE_KEY)) + chars(".,?!'^`") + Key(KType.DELETE, weight = SIDE_KEY),
             bottom("ABC")
         )
         // Pads: big keys in columns; only the characters the field takes, return and delete
@@ -82,12 +85,11 @@ object Layouts {
             chars("[]{}#%^*+="),
             chars("_\\|~<>€£¥•"),
             chars("°§¶©®™±×÷"),
-            listOf(Key(KType.MODE, "123", weight = 1.3f)) + chars(",?!'„”…") + Key(KType.DELETE, weight = 1.3f),
+            listOf(Key(KType.MODE, "123", weight = SIDE_KEY)) + chars(",?!'„”…") + Key(KType.DELETE, weight = SIDE_KEY),
             bottom("ABC")
         )
     }
 
-    // The bottom row is taller (the first key's heightScale sets the row) and its side keys narrower, so the space bar is as big as it gets
     /** 1-9 with [side] down the right, then [bottom] around 0 and return; delete under the side column. */
     private fun pad(side: String, bottom: String) = listOf(
         chars("123") + Key(KType.CHAR, side[0].toString(), special = true),
@@ -96,8 +98,9 @@ object Layouts {
         listOf(Key(KType.CHAR, bottom[0].toString(), special = true), Key(KType.CHAR, "0"), Key(KType.CHAR, bottom[1].toString(), special = true), Key(KType.ENTER, "\n", "return"))
     )
 
+    // the bottom row is as tall as the others; its side keys are narrow, so the space bar is as wide as it gets
     private fun bottom(modeLabel: String) = listOf(
-        Key(KType.MODE, modeLabel, weight = 1.1f, heightScale = 1.3f),
+        Key(KType.MODE, modeLabel, weight = 1.1f),
         Key(KType.SPACE, " ", "space", weight = 0f),
         Key(KType.CHAR, ".", weight = 0.95f, special = true),
         // return is a send arrow in a circle in the middle of its slot; only a touch on the circle types it

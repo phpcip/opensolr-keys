@@ -77,12 +77,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private var split = false
     private var splitRows = false
 
-    private val gap = 3 * d
-    private val rowGap = 8 * d
-    private val side = 2 * d
+    // the iOS 27 keyboard's measures (Apple's iOS 27 UI Kit): 6 between keys, 6.67 at the sides, the rest from the key height
+    private val gap = 6 * d
+    private val side = 6.67f * d
     private val topPad = 7 * d
     private val bottomPad = 4 * d
-    private val radius = 5 * d
+    private var radius = 0f
+    private var rowGap = 0f
     private var unit = 0f
     private var keyH = 0f
 
@@ -127,8 +128,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
     fun keyboardHeight(): Int {
         val kh = 48 * d * sizePercent / 100f
         val rowsH = rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()
-        return (topPad + rowsH + (rows.size - 1) * rowGap + bottomPad).roundToInt()
+        return (topPad + rowsH + (rows.size - 1) * kh * rowGapShare() + bottomPad).roundToInt()
     }
+
+    private fun rowGapShare() = if (mode.pad) PAD_ROW_GAP else ROW_GAP
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), keyboardHeight())
@@ -141,6 +144,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         if (wInt == 0) return
         val w = wInt.toFloat()
         keyH = 48 * d * sizePercent / 100f
+        radius = keyH * (if (mode.pad) PAD_RADIUS else KEY_RADIUS)
+        rowGap = keyH * rowGapShare()
         split = !mode.pad && resources.configuration.smallestScreenWidthDp >= SPLIT_MIN_DP
         if (split != splitRows) { rows = Layouts.rows(mode, split); keys = rows.flatten(); splitRows = split }
         if (split) { layoutSplit(w); return }
@@ -173,10 +178,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     lastK.w = unit * lastK.weight; lastK.x = w - side - lastK.w
                     val mid = row.subList(1, row.size - 1)
                     if (mid.size == 7) {
-                        val kw = unit * WIDE_LOWER
-                        val total = 7 * kw + 6 * gap
+                        val total = 7 * unit + 6 * gap
                         var x = (w - total) / 2
-                        for (k in mid) { k.x = x; k.w = kw; x += kw + gap }
+                        for (k in mid) { k.x = x; k.w = unit; x += unit + gap }
                     } else {
                         val big = gap * 2.3f
                         val start = first.x + first.w + big
@@ -187,11 +191,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     }
                 }
                 else -> {
-                    // a row of fewer than ten keys widens them into the room at its sides
-                    val kw = if (row.size < 10) unit * WIDE_MIDDLE else unit
-                    val total = row.size * kw + (row.size - 1) * gap
+                    // a row of fewer than ten keys keeps their width and sits in the middle, as on iOS
+                    val total = row.size * unit + (row.size - 1) * gap
                     var x = (w - total) / 2
-                    for (k in row) { k.x = x; k.w = kw; x += kw + gap }
+                    for (k in row) { k.x = x; k.w = unit; x += unit + gap }
                 }
             }
             y += rh + rowGap
@@ -297,22 +300,21 @@ class KeyboardView(ctx: Context) : View(ctx) {
             return
         }
         if (k.type == KType.ENTER) {
-            // The same rounded key as the others, filling its slot, in blue with the white return arrow
+            // The pads' return: a rounded key filling its slot, in blue with the white return arrow
+            val er = ENTER_RADIUS * d
             rect.set(k.x, k.y + 1.5f * d, k.x + k.w, k.y + k.h + 1.5f * d)
             fill.color = colorShadow
-            c.drawRoundRect(rect, radius, radius, fill)
+            c.drawRoundRect(rect, er, er, fill)
             rect.set(k.x, k.y, k.x + k.w, k.y + k.h)
             fill.color = if (pressed) colorKey else colorHighlight
-            c.drawRoundRect(rect, radius, radius, fill)
+            c.drawRoundRect(rect, er, er, fill)
             drawReturn(c, k.x + k.w / 2, k.y + k.h / 2, if (pressed) colorText else Color.WHITE)
             return
         }
-        rect.set(k.x, k.y + 1.5f * d, k.x + k.w, k.y + k.h + 1.5f * d)
-        fill.color = colorShadow
-        c.drawRoundRect(rect, radius, radius, fill)
-        rect.set(k.x, k.y, k.x + k.w, k.y + k.h)
+        // the iOS 27 key: flat, no shadow and no border, with Apple's continuous corners
         fill.color = color
-        c.drawRoundRect(rect, radius, radius, fill)
+        smoothRect(path, k.x, k.y, k.w, k.h, radius)
+        c.drawPath(path, fill)
 
         val cx = k.x + k.w / 2; val cy = k.y + k.h / 2
         val shiftOn = k.type == KType.SHIFT && shift != Shift.OFF
@@ -340,6 +342,46 @@ class KeyboardView(ctx: Context) : View(ctx) {
             KType.DELETE -> drawDelete(c, cx, cy, ink)
             KType.EMOJI -> drawEmoji(c, cx, cy, ink)
         }
+    }
+
+    /**
+     * A rounded rectangle with Apple's continuous corner: the curve eases into the straight edge instead of meeting it
+     * at a point (corner smoothing 60%, the value of the keys in Apple's iOS 27 UI Kit).
+     */
+    private fun smoothRect(p: Path, x: Float, y: Float, w: Float, h: Float, r0: Float) {
+        p.reset()
+        val budget = min(w, h) / 2
+        val r = min(r0, budget)
+        if (r <= 0f) { p.addRect(x, y, x + w, y + h, Path.Direction.CW); return }
+        val s = min(CORNER_SMOOTHING, budget / r - 1f).coerceAtLeast(0f)
+        val pp = min((1 + s) * r, budget)
+        val arc = 90f * (1 - s)
+        val rad = Math.PI / 180
+        val arcLen = (kotlin.math.sin(arc / 2 * rad) * r * kotlin.math.sqrt(2.0)).toFloat()
+        val p34 = (r * kotlin.math.tan((90f - arc) / 4 * rad)).toFloat()
+        val beta = 45f * s * rad
+        val c = (p34 * kotlin.math.cos(beta)).toFloat()
+        val dd = (c * kotlin.math.tan(beta)).toFloat()
+        val b = (pp - arcLen - c - dd) / 3
+        val a = 2 * b
+        val o = rect
+        p.moveTo(x + w - pp, y)
+        p.rCubicTo(a, 0f, a + b, 0f, a + b + c, dd)
+        o.set(x + w - 2 * r, y, x + w, y + 2 * r); p.arcTo(o, -45f - arc / 2, arc)
+        p.rCubicTo(dd, c, dd, b + c, dd, a + b + c)
+        p.lineTo(x + w, y + h - pp)
+        p.rCubicTo(0f, a, 0f, a + b, -dd, a + b + c)
+        o.set(x + w - 2 * r, y + h - 2 * r, x + w, y + h); p.arcTo(o, 45f - arc / 2, arc)
+        p.rCubicTo(-c, dd, -(b + c), dd, -(a + b + c), dd)
+        p.lineTo(x + pp, y + h)
+        p.rCubicTo(-a, 0f, -(a + b), 0f, -(a + b + c), -dd)
+        o.set(x, y + h - 2 * r, x + 2 * r, y + h); p.arcTo(o, 135f - arc / 2, arc)
+        p.rCubicTo(-dd, -c, -dd, -(b + c), -dd, -(a + b + c))
+        p.lineTo(x, y + pp)
+        p.rCubicTo(0f, -a, 0f, -(a + b), dd, -(a + b + c))
+        o.set(x, y, x + 2 * r, y + 2 * r); p.arcTo(o, 225f - arc / 2, arc)
+        p.rCubicTo(c, -dd, b + c, -dd, a + b + c, -dd)
+        p.close()
     }
 
     private fun drawShift(c: Canvas, cx: Float, cy: Float, ink: Int, state: Shift) {
@@ -577,7 +619,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
      */
     private fun showPreview(k: Key) {
         removeCallbacks(hidePreview)
-        if (!balloonOn) return
+        // the number pads' keys are big enough to show what they type: no balloon there
+        if (!balloonOn || mode.pad) return
         val label = if (mode == Mode.LETTERS && shift != Shift.OFF) k.text.uppercase() else k.text
         val s = balloonPercent / 100f
         // the body scales with the setting; the stem grows with it, so a bigger balloon also sits higher
@@ -618,13 +661,18 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val TARGET_SIGMA = 0.35f
         /** Every letter keeps some chance, so an unexpected letter is still typed from its own key. */
         const val LIKELY_FLOOR = 0.03f
-        /** Letter keys of the nine-key row and of the row between shift and delete, against the keys of a full row. */
         /** Screens at least this wide on their short side get the split keyboard. */
         const val SPLIT_MIN_DP = 600
         /** The gap between split keys, as a share of a key's width (the Samsung keyboard's). */
         const val SPLIT_GAP = 0.24f
-        const val WIDE_MIDDLE = 1.07f
-        const val WIDE_LOWER = 1.04f
+        /** iOS 27, as shares of the key height: corner 8.5 and row gap 11 on 43 keys; on the number pad corner 10 and gap 6 on 48 keys. */
+        const val KEY_RADIUS = 8.5f / 43f
+        const val ROW_GAP = 11f / 43f
+        const val PAD_RADIUS = 10f / 48f
+        const val PAD_ROW_GAP = 6f / 48f
+        const val CORNER_SMOOTHING = 0.6f
+        /** The pads' return key keeps its own corner, in dp. */
+        const val ENTER_RADIUS = 5f
         /** Touch noise: a contact this soon after another, this close to it (in key sizes), is the same touch. */
         const val NOISE_MS = 40L
         const val NOISE_REACH = 0.6f

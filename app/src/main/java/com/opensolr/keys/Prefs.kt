@@ -13,7 +13,7 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putInt("size", v).apply()
 
     var bottomOffsetDp: Int
-        get() = sp.getInt("offset", 10)
+        get() = sp.getInt("offset", 0)
         set(v) = sp.edit().putInt("offset", v).apply()
 
     /** Long-press delay in ms, 50..550 in steps of 50. */
@@ -40,7 +40,7 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putBoolean("haptic", v).apply()
 
     var hapticStrength: Int
-        get() = sp.getInt("haptic_strength", 88)
+        get() = sp.getInt("haptic_strength", 13)
         set(v) = sp.edit().putInt("haptic_strength", v).apply()
 
     /** The key tap, 0..3 from lightest to heaviest. */

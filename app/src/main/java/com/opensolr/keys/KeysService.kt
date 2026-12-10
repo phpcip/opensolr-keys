@@ -116,6 +116,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private companion object {
         /** Word suggestions on the bar at once. */
         const val WORD_CHIPS = 3
+        /** The suggestion bar's height and its chips', in dp: the bar is only as tall as its chips. */
+        const val BAR_DP = 28
+        const val CHIP_DP = 26
         val FIX_RED = Color.parseColor("#FF1F1F")
         val FIX_RED_EDGE = Color.parseColor("#B30000")
     }
@@ -260,7 +263,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         bar.setPadding((6 * d).toInt(), 0, (6 * d).toInt(), 0)
         barScroll.addView(bar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (40 * d).roundToInt()))
+        root.addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (BAR_DP * d).roundToInt()))
 
         // a bar with more than fits scrolls sideways under the finger; one that fits hands its empty space to the keys
         fun barScrolls() = barScroll.canScrollHorizontally(1) || barScroll.canScrollHorizontally(-1)
@@ -728,6 +731,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         // the × is a button of its own, drawn like a key: a tap empties the clipboard
         val clear = TextView(this).apply {
             setText("×"); textSize = 20f; gravity = Gravity.CENTER; setTextColor(kb.colorText); typeface = Typeface.SANS_SERIF
+            includeFontPadding = false
             background = android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(kb.colorSpecial),
                 GradientDrawable().apply { cornerRadius = 5 * d; setColor(kb.colorKey); setStroke((1 * d).roundToInt(), kb.colorSpecial) }, null)
@@ -741,8 +745,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                 updateBar()
             }
         }
-        row.addView(clear, LinearLayout.LayoutParams((34 * d).roundToInt(), (30 * d).roundToInt()))
-        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (30 * d).roundToInt())
+        row.addView(clear, LinearLayout.LayoutParams((34 * d).roundToInt(), (CHIP_DP * d).roundToInt()))
+        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_DP * d).roundToInt())
         return row
     }
 
@@ -750,14 +754,14 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private fun iconChip(res: Int, tint: Boolean, onTap: () -> Unit) = android.widget.ImageView(this).apply {
         setImageResource(res)
         if (tint) setColorFilter(kb.colorText)
-        val pad = (6 * d).toInt()
-        setPadding(pad, pad, pad, pad)
+        val pad = (8 * d).toInt(); val padV = (4 * d).toInt()
+        setPadding(pad, padV, pad, padV)
         scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
         background = android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(kb.colorSpecial), null,
             GradientDrawable().apply { cornerRadius = 15 * d; setColor(Color.WHITE) })
         contentDescription = if (tint) "Settings" else "Opensolr"
-        layoutParams = LinearLayout.LayoutParams((34 * d).roundToInt(), (30 * d).roundToInt()).apply { marginStart = (4 * d).toInt(); marginEnd = (4 * d).toInt() }
+        layoutParams = LinearLayout.LayoutParams((34 * d).roundToInt(), (CHIP_DP * d).roundToInt()).apply { marginStart = (4 * d).toInt(); marginEnd = (4 * d).toInt() }
         setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onTap() }
     }
 
@@ -948,9 +952,10 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private fun chip(label: String, size: Float, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = size; gravity = Gravity.CENTER; setTextColor(kb.colorText)
         typeface = Typeface.SANS_SERIF
+        includeFontPadding = false
         setPadding((10 * d).toInt(), 0, (10 * d).toInt(), 0)
         background = GradientDrawable().apply { cornerRadius = 5 * d; setColor(kb.colorKey) }
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (30 * d).roundToInt()).apply { marginEnd = (6 * d).toInt() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_DP * d).roundToInt()).apply { marginEnd = (6 * d).toInt() }
         setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onTap() }
     }
 
@@ -959,14 +964,16 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         // the word the space key is about to write instead: loud red, so nobody misses it
         row.background = GradientDrawable().apply { cornerRadius = 5 * d; setColor(FIX_RED); setStroke((1.5f * d).roundToInt(), FIX_RED_EDGE) }
-        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (30 * d).roundToInt()).apply { marginEnd = (6 * d).toInt() }
+        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_DP * d).roundToInt()).apply { marginEnd = (6 * d).toInt() }
         val t = TextView(this).apply {
             text = label; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            includeFontPadding = false
             setPadding((12 * d).toInt(), 0, (8 * d).toInt(), 0)
             setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onApply() }
         }
         val x = TextView(this).apply {
             text = "×"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            includeFontPadding = false
             setPadding((8 * d).toInt(), 0, (12 * d).toInt(), 0)
             setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onDismiss() }
         }
