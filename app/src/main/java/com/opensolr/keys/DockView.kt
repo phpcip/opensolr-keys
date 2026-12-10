@@ -68,16 +68,20 @@ class DockView(
     private var fingerX = 0f
     private var fingerY = 0f
 
+    /** The glass tube that rises from the held emoji button up to the cog, in this view's coordinates. */
+    private val tube = RectF()
+
     private fun showCog() {
         layoutBand(); cellOf(EMOJI, cell)
-        val w = COG_W * d; val h = COG_H * d
-        val left = (cell.centerX() - w / 2).coerceAtLeast(MARGIN * d)
-        cogBox.set(left, band.top - COG_GAP * d - h, left + w, band.top - COG_GAP * d)
+        val p = TUBE_PAD * d
+        // the tube grows out of the emoji button and carries the cog button at its top, well above the finger
+        tube.set((cell.left - p).coerceAtLeast(0f), band.top - (COG_GAP + COG_H) * d - p, cell.right + p, cell.bottom + p)
+        cogBox.set(cell.left, tube.top + p, cell.right, tube.top + p + COG_H * d)
         // a finger already on it when it rises lights it at once
         cogView.lit = onCog(fingerX, fingerY)
         getLocationInWindow(loc)
-        cogWindow.width = w.toInt(); cogWindow.height = h.toInt()
-        cogWindow.showAtLocation(this, android.view.Gravity.NO_GRAVITY, (loc[0] + cogBox.left).toInt(), (loc[1] + cogBox.top).toInt())
+        cogWindow.width = tube.width().toInt(); cogWindow.height = tube.height().toInt()
+        cogWindow.showAtLocation(this, android.view.Gravity.NO_GRAVITY, (loc[0] + tube.left).toInt(), (loc[1] + tube.top).toInt())
         onDown()
     }
 
@@ -89,20 +93,30 @@ class DockView(
 
     override fun onDetachedFromWindow() { hideCog(); super.onDetachedFromWindow() }
 
-    /** The raised cog: silver glass like the dock, ink when the finger is on it. */
+    /**
+     * The tube: silver glass like the dock, the held emoji button at its foot, the cog button at its top (a glass button
+     * like the dock's own, ink when the finger is on it).
+     */
     private inner class CogView(ctx: Context) : View(ctx) {
         var lit = false
             set(v) { if (v != field) { field = v; invalidate() } }
         private val box = RectF()
+        private val btn = RectF()
         private val cog = ctx.getDrawable(R.drawable.ic_cog)!!.mutate()
         override fun onDraw(c: Canvas) {
             box.set(0f, 0f, width.toFloat(), height.toFloat())
-            if (lit) c.drawRoundRect(box, CELL_RADIUS * d, CELL_RADIUS * d, press)
-            else glass.round(c, box, CELL_RADIUS * d, false)
-            val s = (ICON * d * 1.1f).toInt(); val cx = width / 2; val cy = height / 2
+            glass.round(c, box, (CELL_RADIUS + TUBE_PAD) * d, false)
+            // the cog button at the top
+            btn.set(cogBox.left - tube.left, cogBox.top - tube.top, cogBox.right - tube.left, cogBox.bottom - tube.top)
+            if (lit) c.drawRoundRect(btn, CELL_RADIUS * d, CELL_RADIUS * d, press) else buttonGlass.round(c, btn, CELL_RADIUS * d, false)
+            val s = (ICON * d * 1.1f).toInt(); val cx = btn.centerX().toInt(); val cy = btn.centerY().toInt()
             cog.setTint(if (lit) Color.WHITE else INK)
             cog.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
             cog.draw(c)
+            // the held emoji button at the foot, where the finger is
+            btn.set(cell.left - tube.left, cell.top - tube.top, cell.right - tube.left, cell.bottom - tube.top)
+            c.drawRoundRect(btn, CELL_RADIUS * d, CELL_RADIUS * d, press)
+            smiley(c, btn.centerX(), btn.centerY(), Color.WHITE)
         }
     }
 
@@ -201,10 +215,11 @@ class DockView(
         private const val ICON = 22f
         private const val CELL_RADIUS = 10f
         private const val HOLD_MS = 260L
-        /** The raised settings cog: its size, and its distance above the dock (well clear of the finger that holds emoji), in dp. */
-        private const val COG_W = 52f
+        /** The raised settings cog: its height, and its distance above the dock (well clear of the finger that holds emoji), in dp. */
         private const val COG_H = 48f
         private const val COG_GAP = 64f
+        /** The tube's glass around the two buttons, in dp. */
+        private const val TUBE_PAD = 4f
         /** The icons' ink, and the touched button's fill, as in the Opensolr apps. */
         private val INK = Color.parseColor("#111111")
         private val BUTTON_FILL = Color.parseColor("#F9FAFC")
