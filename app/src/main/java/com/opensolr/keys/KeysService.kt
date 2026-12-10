@@ -27,9 +27,13 @@ abstract class RoundKeyView(ctx: android.content.Context, bg: Int, private val f
     /** Touches outside the disc; the base keeps them. */
     protected open fun outside(e: android.view.MotionEvent): Boolean = true
     private fun onDisc(x: Float, y: Float) = kotlin.math.hypot(x - width / 2f, y - centerY()) < radius() + 10 * d
-    private fun radius() = kotlin.math.min(22 * d, width / 2f - 2 * d)
-    /** The disc sits a few dp above the bottom edge of the screen; the view itself may reach past that edge. */
+    private fun radius() = minOf(22 * d, width / 2f - 2 * d, height / 2f - 2 * d)
+    /**
+     * The disc sits a few dp above the bottom edge of the screen (the view itself may reach past that edge); in a row too
+     * low for that (the top of the floating keyboard) it sits in the middle.
+     */
     private fun centerY(): Float {
+        if (height < 2 * radius() + 20 * d) return height / 2f
         val visible = android.graphics.Rect()
         val bottom = if (getLocalVisibleRect(visible)) visible.bottom.toFloat() else height.toFloat()
         return bottom - 10 * d - radius()
@@ -112,6 +116,10 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         const val WORD_CHIPS = 3
         /** The suggestion bar's height in dp: only as tall as its chips. */
         const val BAR_DP = 28
+        /** The floating keyboard's key height in dp at 100% size. */
+        const val FLOAT_KEY_DP = 30f
+        /** The floating keyboard's top row: the emoji button, the grip to move it by, the hide button. */
+        const val FLOAT_TOP_DP = 36
     }
     private lateinit var prefs: Prefs
     private lateinit var feedback: Feedback
@@ -252,15 +260,39 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         }
     }
 
-    // the extracted text box over the whole screen is for small phones turned sideways; a large screen keeps the app in view
-    override fun onEvaluateFullscreenMode(): Boolean =
-        resources.configuration.smallestScreenWidthDp < 600 && super.onEvaluateFullscreenMode()
+    // never the system's whole-screen text box: in landscape the keys float over the app, which stays in view
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    /** A phone in landscape: the keys float over the app in a smaller panel the finger can move (a large screen splits them instead). */
+    private fun floats(): Boolean = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+        resources.configuration.smallestScreenWidthDp < 600
+    private var floating = false
+    private var host: FloatHost? = null
+
+    // the floating keyboard's window covers the screen, see-through; only the panel takes touches
+    override fun onConfigureWindow(win: android.view.Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        if (floats()) win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    override fun onComputeInsets(outInsets: InputMethodService.Insets) {
+        super.onComputeInsets(outInsets)
+        if (!floating || host == null || !::root.isInitialized) return
+        val h = window?.window?.decorView?.height ?: return
+        // the app is neither pushed up nor covered by the window: only the keys themselves take touches
+        outInsets.contentTopInsets = h
+        outInsets.visibleTopInsets = h
+        outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        root.getLocationInWindow(loc)
+        outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height)
+    }
 
     override fun onCreateInputView(): View {
         viewReady = false
         work.post { work.removeCallbacks(barNow); barQueued = false }
         barGen++
-        kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent }
+        floating = floats()
+        kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent; baseKeyDp = if (floating) FLOAT_KEY_DP else 48f }
         feedback.view = kb
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(kb.colorBg) }
 
@@ -275,6 +307,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         content = FrameLayout(this)
         content.addView(kb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        if (floating) return floatingView()
 
         // under the keys: emoji on the left, the hide chevron in the bottom right corner
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -293,9 +327,42 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         root.viewTreeObserver.addOnGlobalLayoutListener {
             hideSystemImeBar()
             // the keys are kept from the side edge gestures; the strip over the gesture bar stays the system's
-            root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, root.width, spacer.top))
+            root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, root.width, if (floating) root.height else spacer.top))
         }
+        host = null
         return root
+    }
+
+    /**
+     * Landscape: the keys float over the app in a rounded panel. Its top row holds the emoji button, the grip the finger
+     * moves it by and the hide button, so nothing sits under the keys; the app shows all around it.
+     */
+    private fun floatingView(): View {
+        val h = FloatHost(this, root, prefs)
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        top.addView(SmileyView(this, kb.colorBg, kb.colorSpecial, kb.colorKey, kb.colorText, { feedback.key(Feedback.Kind.STANDARD) }) { toggleEmoji() },
+            LinearLayout.LayoutParams((56 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+        top.addView(GripView(this, kb.colorBg, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).apply { weight = 1f })
+        hideKey = HideKeyView(this, kb.colorBg, kb.colorSpecial, kb.colorKey, kb.colorText, { feedback.key(Feedback.Kind.STANDARD) }, { requestHideSelf(0) }) { _, _ -> true }
+        top.addView(hideKey, LinearLayout.LayoutParams((56 * d).roundToInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(top, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_TOP_DP * d).roundToInt()))
+        // a few dp of the keys' color under the last row
+        val foot = View(this).apply { setBackgroundColor(kb.colorBg) }
+        root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (6 * d).roundToInt()))
+        spacer = foot
+        emojiPanel = null
+        panelOpen = false
+        viewReady = true
+        root.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(kb.colorBg) }
+        root.clipToOutline = true
+        root.elevation = 10 * d
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            hideSystemImeBar()
+            root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, root.width, root.height))
+        }
+        host = h
+        return h
     }
 
     private val loc = IntArray(2); private val kbLoc = IntArray(2)
@@ -425,7 +492,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** Keeps the keys above the gesture bar: real inset, never below a fixed minimum, plus the user's offset. */
     private fun applyBottomSpace() {
         val inset = window?.window?.decorView?.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
-        val h = (40 * d).roundToInt() + max(inset, (24 * d).roundToInt()) + (prefs.bottomOffsetDp * d).roundToInt()
+        // floating, the keys are away from the gesture bar: only a few dp under the last row
+        val h = if (floating) (6 * d).roundToInt() else (40 * d).roundToInt() + max(inset, (24 * d).roundToInt()) + (prefs.bottomOffsetDp * d).roundToInt()
         if (spacer.layoutParams.height != h) {
             spacer.layoutParams = spacer.layoutParams.apply { height = h }
             spacer.requestLayout()

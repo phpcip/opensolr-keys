@@ -139,7 +139,7 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
 
     /** The clipboard as one line, short enough to leave the cog, the × and the logo their places. */
     private fun clipText(s: String): String =
-        TextUtils.ellipsize(s, clipPaint, resources.displayMetrics.widthPixels - 170 * d - 20 * d, TextUtils.TruncateAt.END).toString()
+        TextUtils.ellipsize(s, clipPaint, (if (width > 0) width.toFloat() else resources.displayMetrics.widthPixels.toFloat()) - 170 * d - 20 * d, TextUtils.TruncateAt.END).toString()
 
     private fun maxScroll() = max(0, (contentW - width).toInt())
     private fun scrolls() = contentW > width + 1

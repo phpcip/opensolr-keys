@@ -82,6 +82,14 @@ class Prefs(ctx: Context) {
             .remove("sound").remove("volume").remove("langs").remove("codes").remove("codes_fill").apply()
     }
 
+    /** Where the floating keyboard of landscape sits, in per mille of the room it can move in (across, down). */
+    var floatX: Int
+        get() = sp.getInt("float_x", 500)
+        set(v) = sp.edit().putInt("float_x", v).apply()
+    var floatY: Int
+        get() = sp.getInt("float_y", 1000)
+        set(v) = sp.edit().putInt("float_y", v).apply()
+
     /** The settings sections left open, remembered between visits. */
     var settingsOpen: Set<String>
         get() = sp.getStringSet("settings_open", null) ?: emptySet()

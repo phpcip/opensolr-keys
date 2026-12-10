@@ -36,6 +36,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
     var listener: Listener? = null
     var sizePercent = 100
         set(v) { field = v; requestLayout() }
+    /** The key height at 100% size, in dp: shorter on the floating keyboard of landscape. */
+    var baseKeyDp = 48f
+        set(v) { if (v != field) { field = v; requestLayout() } }
     var enterLabel = "return"
         set(v) { if (v != field) baseDirty = true; field = v; invalidate() }
     var mode = Mode.LETTERS
@@ -127,7 +130,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     init { isClickable = true }
 
     fun keyboardHeight(): Int {
-        val kh = 48 * d * sizePercent / 100f
+        val kh = baseKeyDp * d * sizePercent / 100f
         val rowsH = rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()
         return (topPad + rowsH + (rows.size - 1) * kh * rowGapShare() + bottomPad).roundToInt()
     }
@@ -145,7 +148,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         for (k in keys) k.shape = null
         if (wInt == 0) return
         val w = wInt.toFloat()
-        keyH = 48 * d * sizePercent / 100f
+        keyH = baseKeyDp * d * sizePercent / 100f
         radius = keyH * (if (mode.pad) PAD_RADIUS else KEY_RADIUS)
         rowGap = keyH * rowGapShare()
         split = !mode.pad && resources.configuration.smallestScreenWidthDp >= SPLIT_MIN_DP
@@ -211,7 +214,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
      * half, wide margins at the sides and an empty middle.
      */
     private fun layoutSplit(w: Float) {
-        unit = min(48 * d * sizePercent / 100f, 0.4f * w / (5.5f * (1 + SPLIT_GAP) - SPLIT_GAP))
+        unit = min(baseKeyDp * d * sizePercent / 100f, 0.4f * w / (5.5f * (1 + SPLIT_GAP) - SPLIT_GAP))
         val g = unit * SPLIT_GAP
         val p = unit + g
         val half = 5.5f * p - g
