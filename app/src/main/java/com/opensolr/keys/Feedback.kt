@@ -27,6 +27,9 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     ).build()
     private val ids = HashMap<Kind, Int>()
+    /** The sound and the tap are started from a thread of their own: the key's thread draws the press and nothing else. */
+    private val thread = android.os.HandlerThread("keys-feedback", android.os.Process.THREAD_PRIORITY_URGENT_AUDIO).apply { start() }
+    private val handler = android.os.Handler(thread.looper)
 
     init {
         // the Pixel tap sound, bundled so it is the same on every phone
@@ -35,13 +38,18 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
     }
 
     fun key(kind: Kind) {
-        if (prefs.sound) {
-            val vol = prefs.volume / 100f
-            val id = ids[kind]
-            if (id != null) pool.play(id, vol, vol, 1, 0, 1f)
-            else audio.playSoundEffect(AudioManager.FX_KEY_CLICK, vol)
+        val sound = prefs.sound
+        val haptic = prefs.haptic
+        if (!sound && !haptic) return
+        val vol = prefs.volume / 100f
+        val id = ids[kind]
+        handler.post {
+            if (sound) {
+                if (id != null) pool.play(id, vol, vol, 1, 0, 1f)
+                else audio.playSoundEffect(AudioManager.FX_KEY_CLICK, vol)
+            }
+            if (haptic) buzz()
         }
-        if (prefs.haptic) vibrate()
     }
 
     /**
@@ -49,7 +57,9 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
      * Four levels, lightest first: the system tick (the one sliders give), tick, click, heavy click; motors that take
      * scaled primitives play a soft or full tick, then a soft or full click.
      */
-    fun vibrate() {
+    fun vibrate() { handler.post { buzz() } }
+
+    private fun buzz() {
         val v = vibrator ?: return
         val level = prefs.hapticLevel
         if (Build.VERSION.SDK_INT >= 30 &&
@@ -73,5 +83,5 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
     /** The tap alone, without the sound: one for every character a held delete removes. */
     fun tick() { if (prefs.haptic) vibrate() }
 
-    fun release() = pool.release()
+    fun release() { handler.post { pool.release() }; thread.quitSafely() }
 }

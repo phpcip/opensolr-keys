@@ -117,82 +117,128 @@ object Dictionary {
         Thread { load(langs) { app.assets.open(it).readBytes() } }.start()
     }
 
+    /** One language's tables as packed ahead of time (tools/dict/pack.py): sorted, ready to be merged. */
+    private class Lex(val words: Array<String>, val freq: IntArray, val plainKeys: Array<String>, val plainOf: IntArray, val pairs: LongArray)
+
+    private const val LEX_MAGIC = 0x3158454C
+
+    private fun readLex(bytes: ByteArray): Lex {
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        require(b.int == LEX_MAGIC)
+        val n = b.int
+        val words = Array(n) { readString(b, bytes) }
+        val freq = IntArray(n) { b.int }
+        val p = b.int
+        // a form spelled like a word is that word's own string
+        val plainKeys = Array(p) { val len = b.get().toInt() and 0xff; if (len == 0) words[b.int] else readString(b, bytes, len) }
+        val plainOf = IntArray(n) { b.int }
+        val m = b.int
+        val pairs = LongArray(m) { b.long }
+        return Lex(words, freq, plainKeys, plainOf, pairs)
+    }
+
+    private fun readString(b: ByteBuffer, bytes: ByteArray, known: Int = -1): String {
+        val len = if (known >= 0) known else b.get().toInt() and 0xff
+        val s = String(bytes, b.position(), len, Charsets.UTF_8)
+        b.position(b.position() + len)
+        return s
+    }
+
+    /** Sorted lists merged into one sorted list of distinct entries; [maps] gets, for each list, where its entries went. */
+    private fun mergeSorted(lists: List<Array<String>>, maps: List<IntArray>): Array<String> {
+        val out = ArrayList<String>(lists.sumOf { it.size })
+        val at = IntArray(lists.size)
+        while (true) {
+            var min: String? = null
+            for (s in lists.indices) if (at[s] < lists[s].size) { val w = lists[s][at[s]]; if (min == null || w < min) min = w }
+            if (min == null) break
+            val id = out.size
+            out.add(min)
+            for (s in lists.indices) if (at[s] < lists[s].size && lists[s][at[s]] == min) { maps[s][at[s]] = id; at[s]++ }
+        }
+        return out.toTypedArray()
+    }
+
+    /** Two sorted pair tables as one, a pair both have once with its counts added. */
+    private fun mergePairs(a: LongArray, b: LongArray): LongArray {
+        val out = LongArray(a.size + b.size)
+        var i = 0; var j = 0; var n = 0
+        while (i < a.size || j < b.size) {
+            val v = if (j >= b.size || (i < a.size && a[i] <= b[j])) a[i++] else b[j++]
+            if (n > 0 && (out[n - 1] ushr 24) == (v ushr 24)) {
+                val sum = minOf((out[n - 1] and 0xffffff) + (v and 0xffffff), 0xffffffL)
+                out[n - 1] = (v and (-1L shl 24)) or sum
+            } else out[n++] = v
+        }
+        return if (n == out.size) out else out.copyOf(n)
+    }
+
     internal fun load(langs: Set<String>, open: (String) -> ByteArray) {
         run {
-            // words of every language merged by spelling (counts added), then sorted: the id is the sorted index
-            val freqOf = HashMap<String, Int>(700_000)
-            val pairs = ArrayList<LongArray>()
-            val locals = ArrayList<Array<String>>()
-            for (lang in langs) {
-                try {
-                    val d = ByteBuffer.wrap(open("dict_$lang.bin")).order(ByteOrder.LITTLE_ENDIAN)
-                    val count = d.int
-                    val local = Array(count) { "" }
-                    for (i in 0 until count) {
-                        val len = d.get().toInt() and 0xff
-                        val bytes = ByteArray(len); d.get(bytes)
-                        val word = String(bytes, Charsets.UTF_8)
-                        local[i] = word
-                        freqOf[word] = (freqOf[word] ?: 0) + d.int
-                    }
-                    val b = ByteBuffer.wrap(open("bigrams_$lang.bin")).order(ByteOrder.LITTLE_ENDIAN)
-                    val m = b.int
-                    val raw = LongArray(m) { b.long }
-                    pairs.add(raw); locals.add(local)
-                } catch (_: Exception) {
+            // every language's tables come sorted: they are merged in one pass each, with no hash table and no sorting
+            val lexes = langs.mapNotNull { lang -> try { readLex(open("lex_$lang.bin")) } catch (_: Exception) { null } }
+            // the hand-kept list (slang, regional and old words) and the protected words: a few thousand, sorted here
+            val extra = langs.flatMap { lang ->
+                try { String(open("words_$lang.txt"), Charsets.UTF_8).lineSequence().filter { it.isNotEmpty() }.toList() } catch (_: Exception) { emptyList() }
+            }.distinct().sorted().toTypedArray()
+            val prot = Fun.PROTECTED.sorted().toTypedArray()
+            val lists = lexes.map { it.words } + listOf(extra, prot)
+            val maps = lists.map { IntArray(it.size) }
+            val words = mergeSorted(lists, maps)
+            val n = words.size
+            // counts of a word in both languages are added
+            val freq = IntArray(n)
+            for ((k, lex) in lexes.withIndex()) { val map = maps[k]; for (i in lex.freq.indices) freq[map[i]] += lex.freq[i] }
+            // known words, never taken for a typo of a commoner one; protected words are never rare
+            for (i in extra.indices) { val g = maps[lexes.size][i]; freq[g] = maxOf(freq[g], EXTRA_FREQ) }
+            for (i in prot.indices) { val g = maps[lexes.size + 1][i]; freq[g] = maxOf(freq[g], PROTECTED_FREQ) }
+            // the forms without diacritics, merged the same way; each word gets its form's merged index
+            val extraPlain = extra.map { strip(it) }.distinct().sorted().toTypedArray()
+            val protPlain = prot.map { strip(it) }.distinct().sorted().toTypedArray()
+            val plainLists = lexes.map { it.plainKeys } + listOf(extraPlain, protPlain)
+            val plainMaps = plainLists.map { IntArray(it.size) }
+            val plainKeys = mergeSorted(plainLists, plainMaps)
+            val plainOf = IntArray(n)
+            for ((k, lex) in lexes.withIndex()) { val map = maps[k]; val pm = plainMaps[k]; for (i in lex.plainOf.indices) plainOf[map[i]] = pm[lex.plainOf[i]] }
+            for (i in extra.indices) plainOf[maps[lexes.size][i]] = plainMaps[lexes.size][extraPlain.binarySearch(strip(extra[i]))]
+            for (i in prot.indices) plainOf[maps[lexes.size + 1][i]] = plainMaps[lexes.size + 1][protPlain.binarySearch(strip(prot[i]))]
+            // families: ids grouped by their form without diacritics, each family by count (ties in sorted order)
+            val p = plainKeys.size
+            val starts = IntArray(p + 1)
+            for (g in 0 until n) starts[plainOf[g] + 1]++
+            for (k in 0 until p) starts[k + 1] += starts[k]
+            val fill = starts.copyOf(p)
+            val members = IntArray(n)
+            for (g in 0 until n) members[fill[plainOf[g]]++] = g
+            val plainFreq = IntArray(p)
+            for (k in 0 until p) {
+                val from = starts[k]; val to = starts[k + 1]
+                for (x in from + 1 until to) {
+                    val id = members[x]; val f = freq[id]
+                    var y = x - 1
+                    while (y >= from && freq[members[y]] < f) { members[y + 1] = members[y]; y-- }
+                    members[y + 1] = id
                 }
+                var sum = 0
+                for (x in from until to) sum += freq[members[x]]
+                plainFreq[k] = sum
             }
-            // the hand-kept list (slang, regional and old words): known words, never taken for a typo of a commoner one
-            for (lang in langs) {
-                try {
-                    for (w in String(open("words_$lang.txt"), Charsets.UTF_8).lineSequence()) {
-                        if (w.isNotEmpty()) freqOf[w] = maxOf(freqOf[w] ?: 0, EXTRA_FREQ)
-                    }
-                } catch (_: Exception) {
+            // pairs: each language's ids become merged ids (in the same order, so each table stays sorted), then merged
+            var pairsTable = LongArray(0)
+            for ((k, lex) in lexes.withIndex()) {
+                val map = maps[k]
+                val mine = LongArray(lex.pairs.size)
+                for ((i, v) in lex.pairs.withIndex()) {
+                    val g1 = map[(v ushr 44).toInt()].toLong()
+                    val g2 = map[((v ushr 24) and 0xfffff).toInt()].toLong()
+                    mine[i] = (g1 shl 44) or (g2 shl 24) or (v and 0xffffff)
                 }
+                // the table is searched as signed numbers: pairs whose first id reaches the top bit come first
+                val neg = mine.indexOfFirst { it < 0 }
+                val signed = if (neg <= 0) mine else mine.copyOfRange(neg, mine.size) + mine.copyOfRange(0, neg)
+                pairsTable = if (pairsTable.isEmpty()) signed else mergePairs(pairsTable, signed)
             }
-            // Protected words are never rare: a typo near one reaches it, and no commoner word wins over it
-            for (w in Fun.PROTECTED) freqOf[w] = maxOf(freqOf[w] ?: 0, PROTECTED_FREQ)
-            val words = freqOf.keys.toTypedArray(); words.sort()
-            val freq = IntArray(words.size) { freqOf.getValue(words[it]) }
-            freqOf.clear()
-            // pairs: each file's local ids become sorted ids; the merged table is sorted once
-            var n = 0
-            for (raw in pairs) n += raw.size
-            val bi = LongArray(n); n = 0
-            for ((f, raw) in pairs.withIndex()) {
-                val local = locals[f]
-                val ids = IntArray(local.size) { words.binarySearch(local[it]) }
-                for (v in raw) {
-                    val g1 = ids[(v ushr 44).toInt()].toLong()
-                    val g2 = ids[((v ushr 24) and 0xfffff).toInt()].toLong()
-                    bi[n++] = (g1 shl 44) or (g2 shl 24) or (v and 0xffffff)
-                }
-            }
-            bi.sort()
-            // a pair both languages have is one entry, its counts added
-            var kept = 0
-            for (v in bi) {
-                if (kept > 0 && (bi[kept - 1] ushr 24) == (v ushr 24)) {
-                    val sum = minOf((bi[kept - 1] and 0xffffff) + (v and 0xffffff), 0xffffffL)
-                    bi[kept - 1] = (v and (-1L shl 24)) or sum
-                } else bi[kept++] = v
-            }
-            val pairsTable = if (kept == bi.size) bi else bi.copyOf(kept)
-            // families: ids grouped by their form without diacritics, each family by count
-            val plainOf = Array(words.size) { strip(words[it]) }
-            val order = (0 until words.size).sortedWith(compareBy<Int> { plainOf[it] }.thenByDescending { freq[it] })
-            val keys = ArrayList<String>(words.size); val starts = ArrayList<Int>(words.size); val sums = ArrayList<Int>(words.size)
-            val members = IntArray(words.size)
-            var last: String? = null
-            for ((pos, id) in order.withIndex()) {
-                members[pos] = id
-                val k = plainOf[id]
-                if (k != last) { keys.add(k); starts.add(pos); sums.add(0); last = k }
-                sums[sums.size - 1] = sums[sums.size - 1] + freq[id]
-            }
-            starts.add(words.size)
-            model = Model(words, freq, pairsTable, keys.toTypedArray(), starts.toIntArray(), members, sums.toIntArray())
+            model = Model(words, freq, pairsTable, plainKeys, starts, members, plainFreq)
             loadedLangs = langs
             // answers kept from the old tables are dropped: each memo holds the tables it came from
             chosen = null; completed = null

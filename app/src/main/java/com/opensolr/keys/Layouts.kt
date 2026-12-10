@@ -4,6 +4,8 @@ enum class KType { CHAR, SHIFT, DELETE, MODE, EMOJI, SPACE, ENTER }
 
 class Key(val type: KType, val text: String = "", val label: String = text, val weight: Float = 1f, val special: Boolean = false, val heightScale: Float = 1f, val round: Boolean = false) {
     var x = 0f; var y = 0f; var w = 0f; var h = 0f
+    /** The key's outline at its place, made once per layout and drawn as it is. */
+    var shape: android.graphics.Path? = null
     fun hit(px: Float, py: Float) = px >= x && px < x + w && py >= y && py < y + h
 }
 

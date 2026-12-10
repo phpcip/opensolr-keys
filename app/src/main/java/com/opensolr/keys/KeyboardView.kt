@@ -47,8 +47,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
     /** Balloon size in percent; above 100 the balloon also rises higher above the key. */
     var balloonPercent = 100
     var balloonOn = true
+    /** The shift only picks which recorded layer of keys is shown: nothing is drawn again when it changes. */
     var shift = Shift.OFF
-        set(v) { if (v != field) { baseDirty = true; invalidate() }; field = v }
+        set(v) { if (v != field) invalidate(); field = v }
 
     // always the light iOS look: white keys, whatever the system theme
     private val dark = false
@@ -141,6 +142,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun layoutKeys(wInt: Int) {
         baseDirty = true
+        for (k in keys) k.shape = null
         if (wInt == 0) return
         val w = wInt.toFloat()
         keyH = 48 * d * sizePercent / 100f
@@ -257,25 +259,30 @@ class KeyboardView(ctx: Context) : View(ctx) {
      * The keys at rest, drawn once into a layer the GPU keeps: a press draws only the pressed key over it. The layer is
      * drawn again only when the keys change (shift, letters or digits, size, the return key's label).
      */
-    private val base: android.graphics.RenderNode? =
-        if (android.os.Build.VERSION.SDK_INT >= 29) android.graphics.RenderNode("keys").apply { setUseCompositingLayer(true, null) } else null
+    private val bases: Array<android.graphics.RenderNode?> =
+        if (android.os.Build.VERSION.SDK_INT >= 29) arrayOfNulls(3) else emptyArray()
+    /** Which shift states have their layer recorded for the keys as they are now. */
+    private val recorded = BooleanArray(3)
     private var baseDirty = true
 
     override fun onDraw(c: Canvas) {
-        val node = base
-        if (node == null || !c.isHardwareAccelerated) {
+        if (bases.isEmpty() || !c.isHardwareAccelerated) {
             c.drawColor(colorBg)
             for (k in keys) drawKey(c, k)
             return
         }
+        if (baseDirty) { recorded.fill(false); baseDirty = false }
+        // one layer per shift state, recorded once: switching the shift shows another layer and draws nothing
+        val at = shift.ordinal
+        val node = bases[at] ?: android.graphics.RenderNode("keys$at").apply { setUseCompositingLayer(true, null) }.also { bases[at] = it }
         // the system drops the recorded keys while the view is hidden (emoji panel up)
-        if (baseDirty || !node.hasDisplayList() || node.width != width || node.height != height) {
+        if (!recorded[at] || !node.hasDisplayList() || node.width != width || node.height != height) {
             node.setPosition(0, 0, width, height)
             val rc = node.beginRecording(width, height)
             rc.drawColor(colorBg)
             for (k in keys) drawKey(rc, k, false)
             node.endRecording()
-            baseDirty = false
+            recorded[at] = true
         }
         c.drawRenderNode(node)
         pressedKey?.let { drawKey(c, it, true) }
@@ -311,10 +318,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
             drawReturn(c, k.x + k.w / 2, k.y + k.h / 2, if (pressed) colorText else Color.WHITE)
             return
         }
-        // the iOS 27 key: flat, no shadow and no border, with Apple's continuous corners
+        // the iOS 27 key: flat, no shadow and no border, with Apple's continuous corners (outline made with the layout)
         fill.color = color
-        smoothRect(path, k.x, k.y, k.w, k.h, radius)
-        c.drawPath(path, fill)
+        val shape = k.shape ?: Path().also { smoothRect(it, k.x, k.y, k.w, k.h, radius); k.shape = it }
+        c.drawPath(shape, fill)
 
         val cx = k.x + k.w / 2; val cy = k.y + k.h / 2
         val shiftOn = k.type == KType.SHIFT && shift != Shift.OFF

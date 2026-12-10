@@ -1,22 +1,16 @@
 package com.opensolr.keys
 
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.icu.text.BreakIterator
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -116,18 +110,14 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private companion object {
         /** Word suggestions on the bar at once. */
         const val WORD_CHIPS = 3
-        /** The suggestion bar's height and its chips', in dp: the bar is only as tall as its chips. */
+        /** The suggestion bar's height in dp: only as tall as its chips. */
         const val BAR_DP = 28
-        const val CHIP_DP = 26
-        val FIX_RED = Color.parseColor("#FF1F1F")
-        val FIX_RED_EDGE = Color.parseColor("#B30000")
     }
     private lateinit var prefs: Prefs
     private lateinit var feedback: Feedback
     private lateinit var kb: KeyboardView
     private lateinit var root: LinearLayout
-    private lateinit var bar: LinearLayout
-    private lateinit var barScroll: HorizontalScrollView
+    private lateinit var bar: BarView
     private lateinit var content: FrameLayout
     private lateinit var spacer: View
     private var stripLow = false
@@ -167,9 +157,11 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private var clipSensitive = false
     private var clipKnown = false
     private val onClipChange = android.content.ClipboardManager.OnPrimaryClipChangedListener {
-        dismissedClip = null
-        clipKnown = false
-        if (::bar.isInitialized) updateBar()
+        work.post {
+            dismissedClip = null
+            clipKnown = false
+            if (viewReady) updateBar()
+        }
     }
 
     /** The word suggestions are worked out here, off the keys' thread: a key never waits for the dictionary. */
@@ -177,12 +169,23 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** Counts the bars asked for: an answer for an older one is dropped. */
     @Volatile private var barGen = 0
     private var barQueued = false
-    /** The bar's work runs on the main thread itself, never on a view that a fold or a turn of the screen may replace. */
+    /** The keys' thread: it takes the touches and draws what the finger does, and nothing else. */
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /**
+     * Everything else runs here, one task after another: the text written to the app, autocorrect, what the bar shows, the
+     * clipboard. A key hands its character over and is free for the next touch at once.
+     */
+    private val workThread = android.os.HandlerThread("keys-text").apply { start() }
+    private val work = android.os.Handler(workThread.looper)
+    /** The keys are on screen (set on the keys' thread, read on the text thread). */
+    @Volatile private var viewReady = false
+    /** The emoji panel is open (set on the keys' thread, read on the text thread). */
+    @Volatile private var panelOpen = false
     private val barNow = Runnable { barQueued = false; buildBar() }
-    /** The selection as the editor last reported it: the selected text is asked for only when there is one. */
-    private var selStart = -1
-    private var selEnd = -1
+    /** The text around the cursor, kept by the keyboard itself: a key never waits for the app to answer. */
+    private val around = Around()
+    /** True once the bar was built after the last edit: the editor confirming that edit needs no new bar. */
+    private var barFresh = false
 
     /** Settings changed while the keyboard is up (size, offset sliders) apply right away. */
     private val onPrefChange = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -203,7 +206,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         d = resources.displayMetrics.density
         getSharedPreferences("keys", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.addPrimaryClipChangedListener(onClipChange) }
-        Codes.listener = { fillCode(it) }
+        Codes.listener = { c -> work.post { fillCode(c) } }
         rebuildLearned()
     }
 
@@ -231,6 +234,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         getSharedPreferences("keys", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.removePrimaryClipChangedListener(onClipChange) }
         feedback.release()
+        work.removeCallbacksAndMessages(null)
+        workThread.quitSafely()
         super.onDestroy()
     }
 
@@ -252,23 +257,20 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         resources.configuration.smallestScreenWidthDp < 600 && super.onEvaluateFullscreenMode()
 
     override fun onCreateInputView(): View {
-        main.removeCallbacks(barNow)
-        barQueued = false
+        viewReady = false
+        work.post { work.removeCallbacks(barNow); barQueued = false }
         barGen++
         kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent }
         feedback.view = kb
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(kb.colorBg) }
 
-        barScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true }
-        bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        bar.setPadding((6 * d).toInt(), 0, (6 * d).toInt(), 0)
-        barScroll.addView(bar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (BAR_DP * d).roundToInt()))
-
-        // a bar with more than fits scrolls sideways under the finger; one that fits hands its empty space to the keys
-        fun barScrolls() = barScroll.canScrollHorizontally(1) || barScroll.canScrollHorizontally(-1)
-        bar.setOnTouchListener { _, e -> if (barScrolls()) false else forwardToKeys(bar, e) }
-        barScroll.setOnTouchListener { _, e -> if (barScrolls()) false else forwardToKeys(barScroll, e) }
+        // the bar draws itself: a chip's action goes to the text thread; a bar with more than fits scrolls sideways under the
+        // finger, one that fits hands its empty space to the keys
+        bar = BarView(this, kb.colorKey, kb.colorSpecial, kb.colorText, kb.colorBg)
+        bar.run = { a -> work.post(a) }
+        bar.tapSound = { feedback.key(Feedback.Kind.STANDARD) }
+        bar.forward = { e -> forwardToKeys(bar, e) }
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (BAR_DP * d).roundToInt()))
 
         content = FrameLayout(this)
         content.addView(kb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -286,6 +288,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (40 * d).roundToInt()))
         spacer = strip
         emojiPanel = null
+        panelOpen = false
+        viewReady = true
         root.viewTreeObserver.addOnGlobalLayoutListener {
             hideSystemImeBar()
             // the keys are kept from the side edge gestures; the strip over the gesture bar stays the system's
@@ -300,7 +304,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private fun forwardToKeys(from: View, e: android.view.MotionEvent): Boolean {
         if (kb.visibility != View.VISIBLE) return false
         // only the strip's top, right under the keys, reaches them; lower down a touch does nothing
-        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) stripLow = from !== barScroll && e.y > 6 * d
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) stripLow = from !== bar && e.y > 6 * d
         if (stripLow) return true
         from.getLocationInWindow(loc); kb.getLocationInWindow(kbLoc)
         val copy = android.view.MotionEvent.obtain(e)
@@ -321,10 +325,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         kb.balloonOn = prefs.balloonOn
         applyBottomSpace()
         root.post { applyBottomSpace(); hideSystemImeBar() }
-        clipKnown = false
-        selStart = info.initialSelStart; selEnd = info.initialSelEnd
         // a restart (same field, re-laid out) keeps the emoji panel or search open
-        if (!restarting || viewWasHidden) { hideEmoji(); emojiSearch = null; stickyEmoji = null }
+        val fresh = !restarting || viewWasHidden
+        if (fresh) hideEmoji()
         viewWasHidden = false
 
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
@@ -343,8 +346,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         val plainUri = variation == InputType.TYPE_TEXT_VARIATION_URI || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
-        autocorrect = !numeric && !password && !plainUri && (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0 && prefs.langs.isNotEmpty()
-        capsFlags = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val correct = !numeric && !password && !plainUri && (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0 && prefs.langs.isNotEmpty()
+        val caps = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
 
         val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
         val noEnter = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
@@ -357,13 +360,23 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             action == EditorInfo.IME_ACTION_DONE -> "done"
             else -> getString(R.string.s_return)
         }
+        if (!restarting) kb.shift = KeyboardView.Shift.OFF
+        work.post { startField(info, restarting, fresh, correct, caps) }
+    }
+
+    /** A field opens (on the text thread): its text, its rules, a clean slate for what the keyboard remembers of the last one. */
+    private fun startField(info: EditorInfo, restarting: Boolean, fresh: Boolean, correct: Boolean, caps: Int) {
+        clipKnown = false
+        around.reset(info)
+        if (fresh) { emojiSearch = null; stickyEmoji = null }
+        autocorrect = correct
+        capsFlags = caps
         lastCorrection = null; rejectedWord = null; pending = null; phantom = null
         if (!restarting) { undo = null; recent.clear() }
-        if (!restarting) kb.shift = KeyboardView.Shift.OFF
         updateShift()
         updateBar()
         // a code that came in the last minutes goes into a code field the moment it opens
-        Codes.fresh()?.let { c -> root.post { fillCode(c) } }
+        Codes.fresh()?.let { c -> fillCode(c) }
         CodeListener.wake(this)
     }
 
@@ -388,12 +401,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (there == code) return
         Codes.used()
         ic.beginBatchEdit()
-        if (there.isNotEmpty()) ic.deleteSurroundingText(before.length, after.length)
-        ic.commitText(code, 1)
+        if (there.isNotEmpty()) erase(ic, before.length, after.length)
+        write(ic, code)
         ic.endBatchEdit()
         val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
         if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
             ic.performEditorAction(action)
+            around.forget()
         }
         afterChar()
     }
@@ -429,9 +443,14 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         // the editor can report its cursor before the keyboard view exists
         if (!::kb.isInitialized) return
-        selStart = newSelStart; selEnd = newSelEnd
+        work.post { selectionMoved(oldSelStart, oldSelEnd, newSelStart, newSelEnd) }
+    }
+
+    private fun selectionMoved(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int) {
         // the cursor moved by itself or by a tap elsewhere: the word being taken back is left as it is
         if (undo != null && SystemClock.uptimeMillis() - lastKeyAt > 300 && (newSelStart != oldSelStart || newSelEnd != oldSelEnd)) undo = null
+        // the editor confirming the keyboard's own edit: the shift and the bar were already made for it
+        if (around.onSelection(newSelStart, newSelEnd) && barFresh) return
         updateShift()
         updateBar()
     }
@@ -466,7 +485,22 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     override fun onRepeat(key: Key) = feedback.tick()
 
     override fun onKey(key: Key, text: String?) {
-        val ic = currentInputConnection ?: return
+        when (key.type) {
+            // the keys' own business stays on the keys' thread: pages and the emoji panel
+            KType.SHIFT -> {}
+            KType.MODE -> kb.mode = when (key.label) { "123" -> Mode.NUMBERS; "#+=" -> Mode.SYMBOLS; else -> Mode.LETTERS }
+            KType.EMOJI -> { showEmoji(); work.post { if (emojiSearch != null) { emojiSearch = null; updateBar() } } }
+            else -> {
+                // a one-time shift is used up by the character it capitalized
+                if (key.type != KType.DELETE && kb.shift == KeyboardView.Shift.ON) kb.shift = KeyboardView.Shift.OFF
+                val ic = currentInputConnection ?: return
+                work.post { typed(ic, key, text) }
+            }
+        }
+    }
+
+    /** A key's character written into the app, on the text thread. */
+    private fun typed(ic: InputConnection, key: Key, text: String?) {
         lastKeyAt = SystemClock.uptimeMillis()
         if (key.type != KType.DELETE) stickyEmoji = null
         val q = emojiSearch
@@ -476,16 +510,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                 KType.SPACE -> emojiSearch = "$q "
                 KType.DELETE -> emojiSearch = q.dropLast(1)
                 KType.ENTER -> { emojiSearch = null; updateShift() }
-                KType.MODE -> kb.mode = when (key.label) { "123" -> Mode.NUMBERS; "#+=" -> Mode.SYMBOLS; else -> Mode.LETTERS }
-                KType.EMOJI -> { emojiSearch = null; showEmoji() }
-                KType.SHIFT -> {}
+                else -> {}
             }
-            if (kb.shift == KeyboardView.Shift.ON && key.type == KType.CHAR) kb.shift = KeyboardView.Shift.OFF
             updateBar()
             return
         }
         // a word picked from the bar is final: no correction on it, and its space comes with the next word
-        val picked = phantom?.let { ic.getTextBeforeCursor(it.length, 0)?.toString() == it } == true
+        val picked = phantom?.let { around.ensure(ic) && around.before(it.length) == it } == true
         phantom = null
         when (key.type) {
             KType.CHAR -> {
@@ -495,21 +526,21 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                     if (!u.inside && t[0].isLetterOrDigit() && currentWord(ic).isEmpty()) undo = null
                     else if (t[0].isLetterOrDigit()) u.inside = true
                 }
-                if (picked) { if (t[0].isLetterOrDigit()) ic.commitText(" ", 1) }
+                if (picked) { if (t[0].isLetterOrDigit()) write(ic, " ") }
                 else if (t.length == 1 && t[0] in ".,!?;:)") applyCorrection(ic)
-                ic.commitText(t, 1)
+                write(ic, t)
                 afterChar()
             }
             KType.SPACE -> {
                 val now = SystemClock.uptimeMillis()
-                val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
+                val before = if (around.ensure(ic)) around.before(2) else ""
                 if (now - lastSpaceAt < 500 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
-                    ic.deleteSurroundingText(1, 0)
-                    ic.commitText(". ", 1)
+                    erase(ic, 1, 0)
+                    write(ic, ". ")
                     lastSpaceAt = 0
                 } else {
                     if (!picked) applyCorrection(ic)
-                    ic.commitText(" ", 1)
+                    write(ic, " ")
                     lastSpaceAt = now
                 }
                 afterChar()
@@ -520,18 +551,19 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                 val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
                 if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
                     ic.performEditorAction(action)
+                    around.forget()
                 } else {
-                    ic.commitText("\n", 1)
+                    write(ic, "\n")
                 }
                 afterChar()
             }
             KType.DELETE -> {
                 val lc = lastCorrection
                 if (lc != null) {
-                    val before = ic.getTextBeforeCursor(lc.second.length + 1, 0)?.toString() ?: ""
+                    val before = if (around.ensure(ic, lc.second.length + 1)) around.before(lc.second.length + 1) else ""
                     if (before.length == lc.second.length + 1 && before.startsWith(lc.second)) {
-                        ic.deleteSurroundingText(before.length, 0)
-                        ic.commitText(lc.first + before.last(), 1)
+                        erase(ic, before.length, 0)
+                        write(ic, lc.first + before.last())
                         rejectedWord = lc.first
                         // the word as typed is wanted: kept from now on, unless it is then rewritten
                         val had = lc.first.lowercase() in prefs.learned
@@ -545,7 +577,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                     }
                 }
                 lastCorrection = null
-                val sel = ic.getSelectedText(0)
+                val sel = if (around.selected) ic.getSelectedText(0) else null
                 if (sel.isNullOrEmpty()) {
                     val w = currentWord(ic)
                     val u = undo
@@ -559,41 +591,44 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                         recent.lastOrNull { it.second == whole }?.let { c -> recent.remove(c); undo = Undo(c.first, c.second, false, true) }
                     }
                 }
-                if (!sel.isNullOrEmpty()) ic.commitText("", 1)
+                if (!sel.isNullOrEmpty()) write(ic, "")
                 else {
-                    val before = ic.getTextBeforeCursor(16, 0)?.toString() ?: ""
+                    val before = if (around.ensure(ic)) around.before(16) else ""
                     if (before.isNotEmpty()) {
                         val it = BreakIterator.getCharacterInstance()
                         it.setText(before)
                         val last = it.preceding(before.length)
-                        ic.deleteSurroundingText(before.length - (if (last < 0) 0 else last), 0)
+                        erase(ic, before.length - (if (last < 0) 0 else last), 0)
                     }
                 }
                 updateShift(); updateBar()
             }
-            KType.SHIFT -> {}
-            KType.MODE -> kb.mode = when (key.label) { "123" -> Mode.NUMBERS; "#+=" -> Mode.SYMBOLS; else -> Mode.LETTERS }
-            KType.EMOJI -> showEmoji()
+            else -> {}
         }
     }
 
     private fun afterChar() {
-        if (kb.shift == KeyboardView.Shift.ON) kb.shift = KeyboardView.Shift.OFF
         updateShift()
         updateBar()
     }
 
+    /** The capital the field asks for at the cursor, worked out here and handed to the keys. */
     private fun updateShift() {
-        if (kb.shift == KeyboardView.Shift.LOCK || capsFlags == 0 || kb.mode != Mode.LETTERS) return
+        if (capsFlags == 0) return
         val ic = currentInputConnection ?: return
-        val caps = ic.getCursorCapsMode(capsFlags) != 0
-        kb.shift = if (caps) KeyboardView.Shift.ON else KeyboardView.Shift.OFF
+        // worked out on the keyboard's copy of the text, as the editor would; the app is asked only when there is no copy
+        val caps = (if (around.ensure(ic)) around.capsMode(capsFlags) else ic.getCursorCapsMode(capsFlags)) != 0
+        main.post {
+            if (kb.shift == KeyboardView.Shift.LOCK || kb.mode != Mode.LETTERS) return@post
+            kb.shift = if (caps) KeyboardView.Shift.ON else KeyboardView.Shift.OFF
+        }
     }
 
     // ---- words, corrections, emoji suggestions ----
 
     private fun currentWord(ic: InputConnection): String {
-        val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: return ""
+        if (!around.ensure(ic)) return ""
+        val before = around.before(48)
         var i = before.length
         while (i > 0 && (before[i - 1].isLetter() || before[i - 1] == '\'')) i--
         if (i > 0 && before[i - 1] == ':' && (i == 1 || !before[i - 2].isLetterOrDigit())) i--
@@ -602,7 +637,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
     /** The word before [word] in the text, when only one separator sits between them. */
     private fun previousWord(ic: InputConnection, word: String): String? {
-        val before = ic.getTextBeforeCursor(96, 0)?.toString() ?: return null
+        if (!around.ensure(ic)) return null
+        val before = around.before(96)
         if (!before.endsWith(word)) return null
         var i = before.length - word.length
         val sepEnd = i
@@ -628,8 +664,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (word == rejectedWord || word.lowercase() in prefs.learned) { pending = null; used(word); return }
         val fixed = chooseFix(prev, word, null)
         if (fixed != null) {
-            ic.deleteSurroundingText(word.length, 0)
-            ic.commitText(fixed, 1)
+            erase(ic, word.length, 0)
+            write(ic, fixed)
             lastCorrection = word to fixed
             remember(word, fixed)
             word = fixed
@@ -645,12 +681,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (prev == null || prev != p.word) return prev
         if (prev.lowercase() in prefs.learned) return prev
         val better = Dictionary.choose(p.prev, prev, next, revising = true) ?: return prev
-        val before = ic.getTextBeforeCursor(96, 0)?.toString() ?: return prev
+        if (!around.ensure(ic)) return prev
+        val before = around.before(96)
         val tail = before.length - next.length
         val start = before.lastIndexOf(prev, tail - 1)
         if (start < 0 || tail - (start + prev.length) > 2) return prev
-        ic.deleteSurroundingText(before.length - start, 0)
-        ic.commitText(better + before.substring(start + prev.length), 1)
+        erase(ic, before.length - start, 0)
+        write(ic, better + before.substring(start + prev.length))
         remember(prev, better)
         return better
     }
@@ -659,150 +696,132 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private fun updateBar() {
         if (barQueued) return
         barQueued = true
-        main.post(barNow)
+        work.post(barNow)
     }
 
     private fun buildBar() {
         val gen = ++barGen
+        barFresh = true
         // the words of the bar come from the dictionary, off this thread: the bar stays as it is until they are there
-        if (fillBar(gen)) return
-        bar.removeAllViews()
-        fillBarNow()
-        finishBar()
+        planBar(gen)?.let { showBar(it) }
     }
 
-    /** The parts of the bar that need no dictionary, built at once. */
-    private var fillBarNow: () -> Unit = {}
+    /** What the bar is to show, worked out before anything is drawn. */
+    private class Plan {
+        var search: String? = null
+        var searchTap: () -> Unit = {}
+        var searchClose = false
+        var fix: String? = null
+        var fixApply: () -> Unit = {}
+        var fixDismiss: () -> Unit = {}
+        val words = ArrayList<Pair<String, () -> Unit>>(WORD_CHIPS)
+        val emojis = ArrayList<Pair<String, () -> Unit>>()
+        /** Back to the start of the row (a row that only changed keeps where the finger left it). */
+        var home = true
+    }
 
-    private fun finishBar() {
-        // nothing to suggest: the settings cog on the left, the clipboard to paste in the middle, the Opensolr logo on the right
-        if (bar.childCount == 0) {
-            bar.addView(iconChip(R.drawable.ic_cog, true) {
+    /** The clipboard text the bar offers and the line it shows for it, or null; worked out when the clipboard changes or a field opens. */
+    private var clipOffer: String? = null
+    private var clipLine = ""
+
+    /** Puts [p] on the bar: the list is made here, the keys' thread only draws it. */
+    private fun showBar(p: Plan) {
+        val empty = p.search == null && p.fix == null && p.words.isEmpty() && p.emojis.isEmpty()
+        val clip = clipNow()
+        val items = ArrayList<BarView.Item>()
+        if (empty) {
+            // nothing to suggest: the settings cog on the left, the clipboard to paste in the middle, the Opensolr logo on the right
+            items.add(BarView.Item(BarView.Kind.COG, "", {
                 startActivity(android.content.Intent(this, SettingsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            })
-            bar.addView(View(this), LinearLayout.LayoutParams(0, 1).apply { weight = 1f })
-            clipChip()?.let { bar.addView(it) }
-            bar.addView(View(this), LinearLayout.LayoutParams(0, 1).apply { weight = 1f })
-            bar.addView(iconChip(R.drawable.opensolr_logo, false) {
+            }))
+            if (clip != null) items.add(clipItem(clip))
+            items.add(BarView.Item(BarView.Kind.LOGO, "", {
                 runCatching {
                     startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://opensolr.com"))
                         .addCategory(android.content.Intent.CATEGORY_BROWSABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-            })
-        } else if (emojiSearch == null && emojiPanel?.visibility != View.VISIBLE) {
+            }))
+        } else {
+            p.search?.let { items.add(BarView.Item(BarView.Kind.SEARCH, it, p.searchTap)) }
+            if (p.searchClose) items.add(BarView.Item(BarView.Kind.CLOSE, "×", { emojiSearch = null; updateShift(); updateBar() }))
+            p.fix?.let { items.add(BarView.Item(BarView.Kind.FIX, it, p.fixApply, p.fixDismiss)) }
+            for ((w, a) in p.words) items.add(BarView.Item(BarView.Kind.WORD, w, a))
+            for ((e, a) in p.emojis) items.add(BarView.Item(BarView.Kind.EMOJI, e, a))
             // suggestions on the bar: the clipboard stays, at the right end after them, until its × is tapped
-            clipChip()?.let { chip ->
-                bar.addView(View(this), LinearLayout.LayoutParams(0, 1).apply { weight = 1f })
-                bar.addView(chip)
-            }
+            if (clip != null && emojiSearch == null && !panelOpen) items.add(clipItem(clip))
         }
+        val home = p.home
+        main.post { if (viewReady) bar.show(items, home) }
     }
 
     /**
-     * The text on the clipboard as one short line: a tap pastes all of it, as often as wanted. The × button beside it
-     * empties the clipboard, and only that takes it off the bar. A clip the copying app marked sensitive (a password) shows as dots.
+     * The text on the clipboard as one short line: a tap pastes all of it, as often as wanted. The × beside it empties the
+     * clipboard, and only that takes it off the bar. A clip the copying app marked sensitive (a password) shows as dots.
      */
-    private fun clipChip(): View? {
+    private fun clipItem(full: String) = BarView.Item(BarView.Kind.CLIP, clipLine, {
+        currentInputConnection?.let { ic -> write(ic, full); updateShift(); updateBar() }
+    }, {
+        val cleared = android.os.Build.VERSION.SDK_INT >= 28 && runCatching { clipboard.clearPrimaryClip() }.isSuccess
+        clipKnown = false
+        // where the clipboard cannot be emptied, the bar forgets this text until something new is copied
+        if (!cleared) dismissedClip = full.hashCode().toString()
+        updateBar()
+    })
+
+    /** The clipboard as the bar offers it, read again only when it changed or a field opened, never at every key. */
+    private fun clipNow(): String? {
         if (!clipKnown) {
             clipKnown = true
             val clip = runCatching { clipboard.primaryClip }.getOrNull()
             clipText = if (clip == null || clip.itemCount == 0) null else runCatching { clip.getItemAt(0).coerceToText(this)?.toString() }.getOrNull()
             clipSensitive = clip != null && android.os.Build.VERSION.SDK_INT >= 33 &&
                 clip.description?.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true
+            val text = clipText
+            clipOffer = if (text.isNullOrBlank() || text.hashCode().toString() == dismissedClip) null else text
+            clipOffer?.let { t -> clipLine = if (clipSensitive) "••••••" else t.trim().replace(Spaces, " ") }
         }
-        val text = clipText
-        if (text.isNullOrBlank() || text.hashCode().toString() == dismissedClip) return null
-        val sensitive = clipSensitive
-        val line = if (sensitive) "••••••" else text.trim().replace(Spaces, " ")
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val pill = chip(line, 15f) {
-            val ic = currentInputConnection ?: return@chip
-            ic.commitText(text, 1)
-            updateShift()
-            updateBar()
-        }.apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            // the cog, the × and the logo keep their places
-            maxWidth = resources.displayMetrics.widthPixels - (170 * d).roundToInt()
-            contentDescription = getString(R.string.s_paste)
-        }
-        row.addView(pill)
-        // the × is a button of its own, drawn like a key: a tap empties the clipboard
-        val clear = TextView(this).apply {
-            setText("×"); textSize = 20f; gravity = Gravity.CENTER; setTextColor(kb.colorText); typeface = Typeface.SANS_SERIF
-            includeFontPadding = false
-            background = android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(kb.colorSpecial),
-                GradientDrawable().apply { cornerRadius = 5 * d; setColor(kb.colorKey); setStroke((1 * d).roundToInt(), kb.colorSpecial) }, null)
-            contentDescription = getString(R.string.s_clear_clipboard)
-            setOnClickListener {
-                feedback.key(Feedback.Kind.STANDARD)
-                val cleared = android.os.Build.VERSION.SDK_INT >= 28 && runCatching { clipboard.clearPrimaryClip() }.isSuccess
-                clipKnown = false
-                // where the clipboard cannot be emptied, the bar forgets this text until something new is copied
-                if (!cleared) dismissedClip = text.hashCode().toString()
-                updateBar()
-            }
-        }
-        row.addView(clear, LinearLayout.LayoutParams((34 * d).roundToInt(), (CHIP_DP * d).roundToInt()))
-        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_DP * d).roundToInt())
-        return row
-    }
-
-    /** A square icon button in the bar; [tint] paints the icon in the keys' text color. */
-    private fun iconChip(res: Int, tint: Boolean, onTap: () -> Unit) = android.widget.ImageView(this).apply {
-        setImageResource(res)
-        if (tint) setColorFilter(kb.colorText)
-        val pad = (8 * d).toInt(); val padV = (4 * d).toInt()
-        setPadding(pad, padV, pad, padV)
-        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-        background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(kb.colorSpecial), null,
-            GradientDrawable().apply { cornerRadius = 15 * d; setColor(Color.WHITE) })
-        contentDescription = if (tint) "Settings" else "Opensolr"
-        layoutParams = LinearLayout.LayoutParams((34 * d).roundToInt(), (CHIP_DP * d).roundToInt()).apply { marginStart = (4 * d).toInt(); marginEnd = (4 * d).toInt() }
-        setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onTap() }
+        return clipOffer
     }
 
     /**
-     * Fills the bar; true when its words are being worked out on the dictionary's thread (the bar is then built when they
-     * come). The text around the cursor is asked of the app once, and the selection only when there is one.
+     * What the bar shows now; null when its words are being worked out on the dictionary's thread (the bar is then shown when
+     * they come). The text around the cursor comes from the keyboard's own copy; the selection is asked for only when there is one.
      */
-    private fun fillBar(gen: Int): Boolean {
-        fillBarNow = {}
+    private fun planBar(gen: Int): Plan? {
+        val p = Plan()
         val q = emojiSearch
         if (q != null) {
-            fillBarNow = {
-                bar.addView(chip("\uD83D\uDD0D " + q.ifEmpty { getString(R.string.s_emoji_search) }, 17f) {})
-                bar.addView(chip("×", 20f) { emojiSearch = null; updateShift(); updateBar() })
-                for (e in Emoji.search(q)) bar.addView(chip(e, 22f) { commitEmoji(e) })
-                // picking one keeps the row where the finger left it
-                if (q != shownSearch) barScroll.scrollTo(0, 0)
-                shownSearch = q
-            }
-            return false
+            p.search = "🔍 " + q.ifEmpty { getString(R.string.s_emoji_search) }
+            p.searchClose = true
+            for (e in Emoji.search(q)) p.emojis.add(e to { commitEmoji(e) })
+            // picking one keeps the row where the finger left it
+            p.home = q != shownSearch
+            shownSearch = q
+            return p
         }
         shownSearch = null
-        if (emojiPanel?.visibility == View.VISIBLE) {
-            fillBarNow = { bar.addView(chip("\uD83D\uDD0D " + getString(R.string.s_emoji_search), 17f) { startEmojiSearch() }) }
-            return false
+        if (panelOpen) {
+            p.search = "🔍 " + getString(R.string.s_emoji_search)
+            p.searchTap = { startEmojiSearch() }
+            p.home = false
+            return p
         }
-        val ic = currentInputConnection ?: return false
+        val ic = currentInputConnection ?: return p
         // A selection: the words in it that autocorrect would fix, offered as the whole corrected text
-        val selected = if (selStart != selEnd) ic.getSelectedText(0)?.toString() else null
+        val selected = if (around.selected) ic.getSelectedText(0)?.toString() else null
         if (!selected.isNullOrEmpty()) {
             kb.nextLetter = null
             val fixed = if (autocorrect) fixedText(selected) else null
-            fillBarNow = {
-                if (fixed != null) bar.addView(correctionChip(fixed, { feedback.key(Feedback.Kind.STANDARD); ic.commitText(fixed, 1); updateBar() }, { updateBar() }))
-                barScroll.scrollTo(0, 0)
+            if (fixed != null) {
+                p.fix = fixed
+                p.fixApply = { write(ic, fixed); updateBar() }
+                p.fixDismiss = { updateBar() }
             }
-            return false
+            return p
         }
-        // the text around the cursor, asked for once
-        val before = ic.getTextBeforeCursor(96, 0)?.toString() ?: ""
-        val afterText = ic.getTextAfterCursor(48, 0)?.toString() ?: ""
+        val known = around.ensure(ic)
+        val before = if (known) around.before(96) else ""
+        val afterText = if (known) around.after(48) else ""
         val word = wordAtEnd(before)
         // The rest of the word after the cursor: placed inside or before a word, its suggestion comes back
         val after = wordAtStart(afterText)
@@ -812,26 +831,23 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (face != null && tail != null) {
             kb.nextLetter = null
             val typed = tail.takeLast(face.first)
-            fillBarNow = {
-                for (e in face.second) bar.addView(chip(e, 22f) { stickyEmoji = face.second; replaceWord(typed, e); prefs.useEmoji(e) })
-                barScroll.scrollTo(0, 0)
-            }
-            return false
+            for (e in face.second) p.emojis.add(e to { stickyEmoji = face.second; replaceWord(typed, e); prefs.useEmoji(e) })
+            return p
         }
         val whole = word + after
         if (whole.isEmpty()) {
             kb.nextLetter = null
             // the word became an emoji: its suggestions stay, each tap adds one more
-            val sticky = stickyEmoji
-            fillBarNow = { sticky?.let { for (e in it) bar.addView(chip(e, 22f) { commitEmoji(e) }) } }
-            return false
+            stickyEmoji?.let { for (e in it) p.emojis.add(e to { commitEmoji(e) }) }
+            p.home = false
+            return p
         }
         stickyEmoji = null
         if (whole != rejectedWord) rejectedWord = null
         // the word just picked from the bar is done: nothing more to offer for it
         val done = phantom
         if (done != null) {
-            if (after.isEmpty() && before.endsWith(done)) { kb.nextLetter = null; return false }
+            if (after.isEmpty() && before.endsWith(done)) { kb.nextLetter = null; return p }
             phantom = null
         }
         // words first: the correction the space key would make, then what the word may be the start of; the emoji after them
@@ -847,24 +863,27 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             // the user's own words first, then the dictionary's
             val more = if (words && ended) (Learned.complete(word, WORD_CHIPS) + Dictionary.complete(prev, word, WORD_CHIPS)).distinctBy { it.lowercase() } else emptyList()
             val emojis = if (ended) Emoji.suggest(word) else emptyList()
-            main.post {
+            kb.nextLetter = letters
+            work.post {
                 if (gen != barGen) return@post
-                kb.nextLetter = letters
-                bar.removeAllViews()
-                if (fixed != null) bar.addView(correctionChip(fixed, { pickWordIf(word, after, fixed) }, { prefs.learn(whole); rejectedWord = whole; updateBar() }))
-                var room = WORD_CHIPS - bar.childCount
+                val r = Plan()
+                if (fixed != null) {
+                    r.fix = fixed
+                    r.fixApply = { pickWordIf(word, after, fixed) }
+                    r.fixDismiss = { prefs.learn(whole); rejectedWord = whole; updateBar() }
+                }
+                var room = WORD_CHIPS - (if (fixed != null) 1 else 0)
                 for (w in more) {
                     if (room <= 0) break
                     if (w.equals(fixed, ignoreCase = true)) continue
-                    bar.addView(chip(w, 17f) { pickWordIf(word, "", w) })
+                    r.words.add(w to { pickWordIf(word, "", w) })
                     room--
                 }
-                for (e in emojis) bar.addView(chip(e, 22f) { if (stillAt(word, after)) { stickyEmoji = emojis; replaceWord(word, e); prefs.useEmoji(e) } else updateBar() })
-                barScroll.scrollTo(0, 0)
-                finishBar()
+                for (e in emojis) r.emojis.add(e to { if (stillAt(word, after)) { stickyEmoji = emojis; replaceWord(word, e); prefs.useEmoji(e) } else updateBar() })
+                showBar(r)
             }
         }
-        return true
+        return null
     }
 
     /** Whether the cursor still sits in [word] (then [after]) as when the bar was made for it. */
@@ -907,7 +926,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
     /** The letters right after the cursor, up to the end of the word. */
     private fun wordAfter(ic: InputConnection): String {
-        val after = ic.getTextAfterCursor(48, 0)?.toString() ?: return ""
+        if (!around.ensure(ic)) return ""
+        val after = around.after(48)
         var i = 0
         while (i < after.length && (after[i].isLetter() || after[i] == '\'')) i++
         return after.substring(0, i)
@@ -917,8 +937,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private fun replaceAround(before: Int, after: Int, with: String) {
         val ic = currentInputConnection ?: return
         ic.beginBatchEdit()
-        ic.deleteSurroundingText(before, after)
-        ic.commitText(with, 1)
+        erase(ic, before, after)
+        write(ic, with)
         ic.endBatchEdit()
         lastCorrection = null
         updateBar()
@@ -949,85 +969,74 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         return if (changed) out.joinToString("") else null
     }
 
-    private fun chip(label: String, size: Float, onTap: () -> Unit) = TextView(this).apply {
-        text = label; textSize = size; gravity = Gravity.CENTER; setTextColor(kb.colorText)
-        typeface = Typeface.SANS_SERIF
-        includeFontPadding = false
-        setPadding((10 * d).toInt(), 0, (10 * d).toInt(), 0)
-        background = GradientDrawable().apply { cornerRadius = 5 * d; setColor(kb.colorKey) }
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_DP * d).roundToInt()).apply { marginEnd = (6 * d).toInt() }
-        setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onTap() }
+    /** Every edit goes through these two, so the keyboard's copy of the text around the cursor follows it. */
+    private fun write(ic: InputConnection, text: CharSequence) {
+        ic.commitText(text, 1)
+        around.commit(text)
+        barFresh = false
     }
 
-    /** The pending correction: tap applies it, the × keeps the typed word and remembers it. */
-    private fun correctionChip(label: String, onApply: () -> Unit, onDismiss: () -> Unit): View {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        // the word the space key is about to write instead: loud red, so nobody misses it
-        row.background = GradientDrawable().apply { cornerRadius = 5 * d; setColor(FIX_RED); setStroke((1.5f * d).roundToInt(), FIX_RED_EDGE) }
-        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_DP * d).roundToInt()).apply { marginEnd = (6 * d).toInt() }
-        val t = TextView(this).apply {
-            text = label; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            includeFontPadding = false
-            setPadding((12 * d).toInt(), 0, (8 * d).toInt(), 0)
-            setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onApply() }
-        }
-        val x = TextView(this).apply {
-            text = "×"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            includeFontPadding = false
-            setPadding((8 * d).toInt(), 0, (12 * d).toInt(), 0)
-            setOnClickListener { feedback.key(Feedback.Kind.STANDARD); onDismiss() }
-        }
-        row.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        row.addView(x, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        return row
+    private fun erase(ic: InputConnection, before: Int, after: Int) {
+        ic.deleteSurroundingText(before, after)
+        around.delete(before, after)
+        barFresh = false
     }
 
     private fun replaceWord(word: String, with: String) {
         val ic = currentInputConnection ?: return
-        ic.deleteSurroundingText(word.length, 0)
-        ic.commitText(with, 1)
+        erase(ic, word.length, 0)
+        write(ic, with)
         lastCorrection = null
+        updateShift()
         updateBar()
     }
 
     // ---- emoji panel ----
 
+    /** An emoji written into the app (text thread); the tap that chose it already sounded. */
     private fun commitEmoji(e: String) {
-        feedback.key(Feedback.Kind.STANDARD)
-        currentInputConnection?.commitText(e, 1)
+        currentInputConnection?.let { write(it, e) }
         prefs.useEmoji(e)
     }
 
+    /** The emoji button (keys' thread). */
     private fun toggleEmoji() {
-        if (emojiSearch != null) { emojiSearch = null; updateShift() }
-        if (emojiPanel?.visibility == View.VISIBLE) { hideEmoji(); updateBar() } else showEmoji()
+        if (panelOpen) hideEmoji() else showEmoji()
+        work.post { if (emojiSearch != null) { emojiSearch = null; updateShift() }; updateBar() }
     }
 
+    /** The search chip on the bar (text thread): the keys type into the emoji search. */
     private fun startEmojiSearch() {
-        feedback.key(Feedback.Kind.STANDARD)
         emojiSearch = ""
-        hideEmoji()
-        kb.mode = Mode.LETTERS
-        kb.shift = KeyboardView.Shift.OFF
+        main.post {
+            hideEmoji()
+            kb.mode = Mode.LETTERS
+            kb.shift = KeyboardView.Shift.OFF
+        }
         updateBar()
     }
 
+    /** Keys' thread. */
     private fun showEmoji() {
         kb.dismissPopups()
         val panel = emojiPanel ?: EmojiPanel(this, kb, (kb.keyboardHeight() * 1.2f).toInt(), { prefs.recentEmoji }, { e ->
-            commitEmoji(e)
-        }, { feedback.key(Feedback.Kind.STANDARD); hideEmoji(); updateBar() }, {
+            feedback.key(Feedback.Kind.STANDARD)
+            work.post { commitEmoji(e) }
+        }, { feedback.key(Feedback.Kind.STANDARD); hideEmoji(); work.post { updateBar() } }, {
             feedback.key(Feedback.Kind.DELETE)
             onKey(Key(KType.DELETE), null)
         }).also { emojiPanel = it; content.addView(it) }
         panel.refreshRecent()
         panel.visibility = View.VISIBLE
         kb.visibility = View.INVISIBLE
-        updateBar()
+        panelOpen = true
+        work.post { updateBar() }
     }
 
+    /** Keys' thread. */
     private fun hideEmoji() {
         emojiPanel?.visibility = View.GONE
-        kb.visibility = View.VISIBLE
+        if (::kb.isInitialized) kb.visibility = View.VISIBLE
+        panelOpen = false
     }
 }

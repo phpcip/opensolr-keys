@@ -1,0 +1,274 @@
+package com.opensolr.keys
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.text.TextPaint
+import android.text.TextUtils
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.widget.OverScroller
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * The suggestion bar, drawn by itself: no child views to measure or lay out, so new words cost one redraw of the bar and
+ * nothing else. A tap runs the chip's action through [run]; a drag scrolls a row longer than the bar; a touch on the
+ * empty bar goes to the keys through [forward].
+ */
+class BarView(ctx: Context, private val keyColor: Int, private val pressColor: Int, private val ink: Int, private val bg: Int) : View(ctx) {
+    enum class Kind { WORD, EMOJI, FIX, CLIP, COG, LOGO, SEARCH, CLOSE }
+
+    /** One chip: [tap] for the chip, [close] for its × part (the correction and the clipboard have one). */
+    class Item(val kind: Kind, val label: String, val tap: () -> Unit, val close: (() -> Unit)? = null)
+
+    /** How a chip's action is run: the keyboard hands it to its text thread. */
+    var run: (() -> Unit) -> Unit = { it() }
+    /** The sound of a tap. */
+    var tapSound: () -> Unit = {}
+    /** A touch on the bar's empty space, handed to the keys. */
+    var forward: (MotionEvent) -> Unit = {}
+
+    private val d = resources.displayMetrics.density
+    private val chipH = 26 * d
+    private val pad = 6 * d
+    private val gap = 6 * d
+    private val radius = 5 * d
+
+    private fun paint(sp: Float, bold: Boolean = false, color: Int = ink) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+        typeface = if (bold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
+        this.color = color
+    }
+    private val wordPaint = paint(17f)
+    private val emojiPaint = paint(22f)
+    private val closePaint = paint(20f)
+    private val clipPaint = paint(15f)
+    private val fixPaint = paint(17f, true, Color.WHITE)
+    private val fixClosePaint = paint(20f, true, Color.WHITE)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rect = RectF()
+    private val cog: Drawable = ctx.getDrawable(R.drawable.ic_cog)!!.mutate().apply { setTint(ink) }
+    private val logo: Drawable = ctx.getDrawable(R.drawable.opensolr_logo)!!
+
+    /** A chip placed on the row: where it is, how wide, the text it shows and where its × part starts (or -1). */
+    private class Laid(val item: Item, val x: Float, val w: Float, val text: String, val closeAt: Float)
+
+    private var laid: List<Laid> = emptyList()
+    private var contentW = 0f
+    private var items: List<Item> = emptyList()
+
+    private val scroller = OverScroller(ctx)
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private val minFling = ViewConfiguration.get(ctx).scaledMinimumFlingVelocity
+    private var velocity: VelocityTracker? = null
+
+    /** Shows [list]; [home] puts the row back at its start. */
+    fun show(list: List<Item>, home: Boolean) {
+        items = list
+        place()
+        if (home) { scroller.forceFinished(true); scrollTo(0, 0) } else scrollTo(min(scrollX, maxScroll()), 0)
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { place() }
+
+    private fun paintOf(k: Kind) = when (k) {
+        Kind.EMOJI -> emojiPaint
+        Kind.CLOSE -> closePaint
+        Kind.CLIP -> clipPaint
+        Kind.FIX -> fixPaint
+        else -> wordPaint
+    }
+
+    private fun place() {
+        val w = width.toFloat()
+        if (w <= 0f) return
+        val out = ArrayList<Laid>(items.size)
+        val icons = items.any { it.kind == Kind.COG }
+        if (icons) {
+            // nothing to suggest: the cog at the left, the logo at the right, the clipboard in the middle between them
+            val iw = 34 * d; val im = 4 * d
+            for (it in items) when (it.kind) {
+                Kind.COG -> out.add(Laid(it, pad + im, iw, "", -1f))
+                Kind.LOGO -> out.add(Laid(it, w - pad - im - iw, iw, "", -1f))
+                else -> {}
+            }
+            items.firstOrNull { it.kind == Kind.CLIP }?.let { clip ->
+                val text = clipText(clip.label)
+                val cw = 20 * d + clipPaint.measureText(text) + gap + 34 * d
+                out.add(Laid(clip, (w - cw) / 2, cw, text, (w - cw) / 2 + cw - 34 * d))
+            }
+            laid = out; contentW = w
+            return
+        }
+        var x = pad
+        var clipItem: Item? = null
+        for (it in items) {
+            if (it.kind == Kind.CLIP) { clipItem = it; continue }
+            when (it.kind) {
+                Kind.FIX -> {
+                    val tw = 12 * d + fixPaint.measureText(it.label) + 8 * d
+                    val cw = 8 * d + fixClosePaint.measureText("×") + 12 * d
+                    out.add(Laid(it, x, tw + cw, it.label, x + tw)); x += tw + cw + gap
+                }
+                else -> {
+                    val cw = 20 * d + paintOf(it.kind).measureText(it.label)
+                    out.add(Laid(it, x, cw, it.label, -1f)); x += cw + gap
+                }
+            }
+        }
+        // the clipboard stays at the right end, after the suggestions
+        clipItem?.let { clip ->
+            val text = clipText(clip.label)
+            val cw = 20 * d + clipPaint.measureText(text) + gap + 34 * d
+            val at = max(x, w - pad - cw)
+            out.add(Laid(clip, at, cw, text, at + cw - 34 * d)); x = at + cw + gap
+        }
+        laid = out
+        contentW = max(w, x - gap + pad)
+    }
+
+    /** The clipboard as one line, short enough to leave the cog, the × and the logo their places. */
+    private fun clipText(s: String): String =
+        TextUtils.ellipsize(s, clipPaint, resources.displayMetrics.widthPixels - 170 * d - 20 * d, TextUtils.TruncateAt.END).toString()
+
+    private fun maxScroll() = max(0, (contentW - width).toInt())
+    private fun scrolls() = contentW > width + 1
+
+    override fun onDraw(c: Canvas) {
+        c.drawColor(bg)
+        val top = (height - chipH) / 2
+        for (l in laid) {
+            val pressed = l === held
+            when (l.item.kind) {
+                Kind.COG, Kind.LOGO -> {
+                    rect.set(l.x, top, l.x + l.w, top + chipH)
+                    fill.color = if (pressed && heldPart == 0) pressColor else Color.WHITE
+                    c.drawRoundRect(rect, 15 * d, 15 * d, fill)
+                    val dr = if (l.item.kind == Kind.COG) cog else logo
+                    val s = (chipH - 8 * d).toInt(); val cx = (l.x + l.w / 2).toInt(); val cy = (top + chipH / 2).toInt()
+                    dr.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
+                    dr.draw(c)
+                }
+                Kind.FIX -> {
+                    rect.set(l.x, top, l.x + l.w, top + chipH)
+                    fill.color = FIX_RED; c.drawRoundRect(rect, radius, radius, fill)
+                    line.color = FIX_RED_EDGE; line.strokeWidth = 1.5f * d
+                    rect.inset(0.75f * d, 0.75f * d); c.drawRoundRect(rect, radius, radius, line)
+                    text(c, l.text, l.x + 12 * d, top, fixPaint)
+                    text(c, "×", l.closeAt + 8 * d, top, fixClosePaint)
+                }
+                Kind.CLIP -> {
+                    val pillW = l.closeAt - gap - l.x
+                    rect.set(l.x, top, l.x + pillW, top + chipH)
+                    fill.color = if (pressed && heldPart == 0) pressColor else keyColor
+                    c.drawRoundRect(rect, radius, radius, fill)
+                    text(c, l.text, l.x + 10 * d, top, clipPaint)
+                    rect.set(l.closeAt, top, l.closeAt + 34 * d, top + chipH)
+                    fill.color = if (pressed && heldPart == 1) pressColor else keyColor
+                    c.drawRoundRect(rect, radius, radius, fill)
+                    line.color = pressColor; line.strokeWidth = 1 * d
+                    rect.inset(0.5f * d, 0.5f * d); c.drawRoundRect(rect, radius, radius, line)
+                    val xw = closePaint.measureText("×")
+                    text(c, "×", l.closeAt + 17 * d - xw / 2, top, closePaint)
+                }
+                else -> {
+                    rect.set(l.x, top, l.x + l.w, top + chipH)
+                    fill.color = if (pressed) pressColor else keyColor
+                    c.drawRoundRect(rect, radius, radius, fill)
+                    text(c, l.text, l.x + 10 * d, top, paintOf(l.item.kind))
+                }
+            }
+        }
+    }
+
+    private fun text(c: Canvas, s: String, x: Float, top: Float, p: Paint) {
+        val fm = p.fontMetrics
+        c.drawText(s, x, top + chipH / 2 - (fm.ascent + fm.descent) / 2, p)
+    }
+
+    // ---- touches ----
+
+    private var held: Laid? = null
+    /** 0: the chip itself, 1: its × part. */
+    private var heldPart = 0
+    private var mode = 0 // 0 none, 1 tap, 2 scrolling, 3 handed to the keys
+    private var downX = 0f
+    private var lastX = 0f
+
+    private fun hit(x: Float): Laid? {
+        val cx = x + scrollX
+        return laid.firstOrNull { cx >= it.x && cx < it.x + it.w }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                scroller.forceFinished(true)
+                downX = e.x; lastX = e.x
+                velocity?.recycle(); velocity = VelocityTracker.obtain().also { it.addMovement(e) }
+                val h = hit(e.x)
+                when {
+                    h != null -> { held = h; heldPart = if (h.closeAt >= 0 && e.x + scrollX >= h.closeAt) 1 else 0; mode = 1; invalidate() }
+                    scrolls() -> mode = 2
+                    else -> { mode = 3; forward(e) }
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocity?.addMovement(e)
+                when (mode) {
+                    1 -> if (abs(e.x - downX) > slop) {
+                        held = null; invalidate()
+                        mode = if (scrolls()) 2 else 0
+                    }
+                    2 -> {
+                        scrollTo((scrollX + (lastX - e.x)).toInt().coerceIn(0, maxScroll()), 0)
+                    }
+                    3 -> forward(e)
+                }
+                lastX = e.x
+            }
+            MotionEvent.ACTION_UP -> {
+                when (mode) {
+                    1 -> held?.let { h ->
+                        val action = if (heldPart == 1) h.item.close else h.item.tap
+                        held = null; invalidate()
+                        if (action != null) { tapSound(); run(action) }
+                    }
+                    2 -> velocity?.let { v ->
+                        v.addMovement(e); v.computeCurrentVelocity(1000)
+                        val vx = v.xVelocity
+                        if (abs(vx) > minFling) { scroller.fling(scrollX, 0, -vx.toInt(), 0, 0, maxScroll(), 0, 0); postInvalidateOnAnimation() }
+                    }
+                    3 -> forward(e)
+                }
+                mode = 0
+                velocity?.recycle(); velocity = null
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (mode == 3) forward(e)
+                held = null; mode = 0; invalidate()
+                velocity?.recycle(); velocity = null
+            }
+        }
+        return true
+    }
+
+    override fun computeScroll() {
+        if (scroller.computeScrollOffset()) { scrollTo(scroller.currX, 0); postInvalidateOnAnimation() }
+    }
+
+    private companion object {
+        val FIX_RED = Color.parseColor("#FF1F1F")
+        val FIX_RED_EDGE = Color.parseColor("#B30000")
+    }
+}

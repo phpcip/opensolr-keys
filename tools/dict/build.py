@@ -3,20 +3,14 @@ lang, old_dir, out_dir, work = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4
 hun_files = sys.argv[5:]
 MAX_WORDS = {'ro': 330000, 'en': 262000}[lang]; MAX_BI = 900000; MIN_UNSEEN_FREQ = 20
 ok = re.compile(r"^[^\W\d_]+(?:'[^\W\d_]+)*$")
-# ---- the dictionary shipped now (OpenSubtitles), words and pairs
-b = open(f'{old_dir}/dict_{lang}.bin','rb').read()
-n = struct.unpack_from('<i', b, 0)[0]; o = 4; old_words = []
-for i in range(n):
-    l = b[o]; w = b[o+1:o+1+l].decode(); f = struct.unpack_from('<i', b, o+1+l)[0]; o += 5 + l; old_words.append((w, f))
+# ---- the dictionary shipped now, words and pairs
+sys.path.insert(0, __import__('os').path.dirname(__file__))
+import pack
+old_words, old_freq, old_pairs = pack.read_lex(f'{old_dir}/lex_{lang}.bin')
 freq = collections.Counter()
-for w, f in old_words: freq[w.lower()] += f
-bb = open(f'{old_dir}/bigrams_{lang}.bin','rb').read()
-m = struct.unpack_from('<i', bb, 0)[0]
+for w, f in zip(old_words, old_freq): freq[w.lower()] += f
 bi = collections.Counter()
-for i in range(m):
-    v = struct.unpack_from('<q', bb, 4 + 8*i)[0]
-    i1 = v >> 44; i2 = (v >> 26) & 0x3ffff; c = v & 0x3ffffff  # the shipped files still use the old packing
-    bi[(old_words[i1][0].lower(), old_words[i2][0].lower())] += c
+for a, b2, c in old_pairs: bi[(a.lower(), b2.lower())] += c
 # ---- the corpora
 for line in open(f'{work}/uni_{lang}.txt', encoding='utf-8'):
     c, w = line.rstrip('\n').split('\t'); freq[w] += int(c)
@@ -67,12 +61,6 @@ pairs = [(c, a, b2) for (a, b2), c in bi.items() if a in idx and b2 in idx]
 pairs.sort(reverse=True)
 pairs = pairs[:MAX_BI]
 print(lang, 'pairs kept', len(pairs), 'min count', pairs[-1][0] if pairs else 0)
-with open(f'{out_dir}/dict_{lang}.bin', 'wb') as f:
-    f.write(struct.pack('<i', len(words)))
-    for w in words:
-        wb = w.encode('utf-8')
-        f.write(bytes([len(wb)]) + wb + struct.pack('<i', max(1, min(freq[w], 2**31 - 1))))
-packed = sorted((idx[a] << 44) | (idx[b2] << 24) | min(c, 0xffffff) for c, a, b2 in pairs)
-with open(f'{out_dir}/bigrams_{lang}.bin', 'wb') as f:
-    f.write(struct.pack('<i', len(packed)))
-    for v in packed: f.write(struct.pack('<q', v))
+ranked = [(w, max(1, min(freq[w], 2**31 - 1))) for w in words]
+packed = [(idx[a] << 44) | (idx[b2] << 24) | min(c, 0xffffff) for c, a, b2 in pairs]
+print(lang, 'packed', *pack.write_lex(f'{out_dir}/lex_{lang}.bin', ranked, packed))
