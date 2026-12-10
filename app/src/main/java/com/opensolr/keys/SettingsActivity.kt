@@ -27,19 +27,21 @@ class SettingsActivity : Activity() {
         setContentView(R.layout.activity_settings)
         prefs = Prefs(this)
         feedback = Feedback(this, prefs)
-        val scroll = findViewById<android.view.View>(R.id.scroll)
+        val scroll = findViewById<android.widget.ScrollView>(R.id.scroll)
+        val field = findViewById<android.view.View>(R.id.try_it)
         var imeShown = false
         scroll.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
             v.setPadding(0, bars.top, 0, bars.bottom)
-            // The field you type in is brought above the keyboard once, when the keyboard comes up; a keyboard that
-            // only changes height (the size and offset sliders) leaves the page where it is
+            // The field you type in is brought above the keyboard when the keyboard comes up; a keyboard that only
+            // changes height (the size and offset sliders) leaves the page where it is
             val ime = insets.getInsets(WindowInsets.Type.ime()).bottom > 0
-            val field = findViewById<android.view.View>(R.id.try_it)
-            if (ime && !imeShown && field.isFocused) v.post { field.requestRectangleOnScreen(android.graphics.Rect(0, 0, field.width, field.height), false) }
+            if (ime && !imeShown && field.isFocused) revealAfterLayout(scroll, field)
             imeShown = ime
             insets
         }
+        // the field tapped while the keyboard is already up
+        field.setOnFocusChangeListener { _, has -> if (has && imeShown) revealAfterLayout(scroll, field) }
 
         bindSections()
 
@@ -115,6 +117,28 @@ class SettingsActivity : Activity() {
     }
 
     private var binding = false
+
+    /**
+     * Scrolls [field] wholly into view above the keyboard, once the page has been laid out again with the keyboard's
+     * room at its bottom (scrolling before that finds no room to scroll into).
+     */
+    private fun revealAfterLayout(scroll: android.widget.ScrollView, field: android.view.View) {
+        scroll.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                scroll.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                val r = android.graphics.Rect()
+                field.getDrawingRect(r)
+                scroll.offsetDescendantRectToMyCoords(field, r)
+                val margin = (16 * resources.displayMetrics.density).toInt()
+                val visible = scroll.height - scroll.paddingTop - scroll.paddingBottom
+                val bottomNow = scroll.scrollY + scroll.paddingTop + visible
+                if (r.bottom + margin > bottomNow || r.top < scroll.scrollY) {
+                    scroll.smoothScrollTo(0, (r.bottom + margin - visible - scroll.paddingTop).coerceAtLeast(0))
+                }
+            }
+        })
+        scroll.requestLayout()
+    }
 
     /**
      * Each section is a band that opens and folds what is under it, as in Opensolr Photos; the open ones are remembered.
