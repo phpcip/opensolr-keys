@@ -248,12 +248,19 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         return root
     }
 
-    /** The dock under the keys: emoji at the far left (held, the keyboard's settings), hide at the far right. */
+    /** The dock under the keys: emoji at the far left (held, the settings cog and the Opensolr logo rise over it), hide at the far right. */
     private fun dock(): DockView = DockView(this,
         onEmoji = { toggleEmoji() },
         onSettings = {
             feedback.key(Feedback.Kind.STANDARD)
             startActivity(android.content.Intent(this, SettingsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        },
+        onOpensolr = {
+            feedback.key(Feedback.Kind.STANDARD)
+            runCatching {
+                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://opensolr.com"))
+                    .addCategory(android.content.Intent.CATEGORY_BROWSABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
         },
         onHide = { requestHideSelf(0) },
         onDown = { feedback.key(Feedback.Kind.STANDARD) },

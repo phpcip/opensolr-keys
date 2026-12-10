@@ -20,6 +20,7 @@ class DockView(
     ctx: Context,
     private val onEmoji: () -> Unit,
     private val onSettings: () -> Unit,
+    private val onOpensolr: () -> Unit,
     private val onHide: () -> Unit,
     private val onDown: () -> Unit,
     /** How long the emoji button is held before the settings cog rises: the keys' own long press. */
@@ -62,8 +63,9 @@ class DockView(
         setBackgroundDrawable(null)
         contentView = cogView
     }
-    /** Where the cog stands, in this view's coordinates. */
+    /** Where the cog and, above it, the Opensolr logo stand, in this view's coordinates. */
     private val cogBox = RectF()
+    private val logoBox = RectF()
     private val loc = IntArray(2)
     private var fingerX = 0f
     private var fingerY = 0f
@@ -74,11 +76,13 @@ class DockView(
     private fun showCog() {
         layoutBand(); cellOf(EMOJI, cell)
         val p = TUBE_PAD * d
-        // the tube grows out of the emoji button and carries the cog button at its top, well above the finger
-        tube.set((cell.left - p).coerceAtLeast(0f), band.top - (COG_GAP + COG_H) * d - p, cell.right + p, cell.bottom + p)
-        cogBox.set(cell.left, tube.top + p, cell.right, tube.top + p + COG_H * d)
-        // a finger already on it when it rises lights it at once
-        cogView.lit = onCog(fingerX, fingerY)
+        // the tube grows out of the emoji button, well above the finger: the settings cog, and over it the Opensolr logo
+        val cogBottom = band.top - COG_GAP * d
+        cogBox.set(cell.left, cogBottom - COG_H * d, cell.right, cogBottom)
+        logoBox.set(cell.left, cogBox.top - BUTTON_GAP * d - COG_H * d, cell.right, cogBox.top - BUTTON_GAP * d)
+        tube.set((cell.left - p).coerceAtLeast(0f), logoBox.top - p, cell.right + p, cell.bottom + p)
+        // a finger already on one when it rises lights it at once
+        cogView.lit = pick(fingerX, fingerY)
         getLocationInWindow(loc)
         cogWindow.width = tube.width().toInt(); cogWindow.height = tube.height().toInt()
         cogWindow.showAtLocation(this, android.view.Gravity.NO_GRAVITY, (loc[0] + tube.left).toInt(), (loc[1] + tube.top).toInt())
@@ -87,30 +91,49 @@ class DockView(
 
     private fun hideCog() { if (cogWindow.isShowing) cogWindow.dismiss() }
 
-    /** The finger is on the raised cog (with some room around it, as a finger is wider than its point). */
-    private fun onCog(x: Float, y: Float) =
-        x >= cogBox.left - 10 * d && x < cogBox.right + 10 * d && y >= cogBox.top - 16 * d && y < cogBox.bottom + 6 * d
+    /**
+     * Which raised button the finger is on: [COG], [LOGO] or 0, with some room around them (a finger is wider than its
+     * point); between the two, the nearer one.
+     */
+    private fun pick(x: Float, y: Float): Int {
+        if (x < cogBox.left - 10 * d || x >= cogBox.right + 10 * d) return 0
+        val split = (logoBox.bottom + cogBox.top) / 2
+        return when {
+            y >= split && y < cogBox.bottom + 6 * d -> COG
+            y < split && y >= logoBox.top - 16 * d -> LOGO
+            else -> 0
+        }
+    }
 
     override fun onDetachedFromWindow() { hideCog(); super.onDetachedFromWindow() }
 
     /**
-     * The tube: silver glass like the dock, the held emoji button at its foot, the cog button at its top (a glass button
-     * like the dock's own, ink when the finger is on it).
+     * The tube: silver glass like the dock, the held emoji button at its foot, the settings cog above, the Opensolr logo
+     * at the top (glass buttons like the dock's own, ink when the finger is on one).
      */
     private inner class CogView(ctx: Context) : View(ctx) {
-        var lit = false
+        /** The button the finger is on: [COG], [LOGO] or 0. */
+        var lit = 0
             set(v) { if (v != field) { field = v; invalidate() } }
         private val box = RectF()
         private val btn = RectF()
         private val cog = ctx.getDrawable(R.drawable.ic_cog)!!.mutate()
+        private val logo = ctx.getDrawable(R.drawable.opensolr_logo)!!
         override fun onDraw(c: Canvas) {
             box.set(0f, 0f, width.toFloat(), height.toFloat())
             glass.round(c, box, (CELL_RADIUS + TUBE_PAD) * d, false)
-            // the cog button at the top
+            val s = (ICON * d * 1.1f).toInt()
+            // the Opensolr logo at the top
+            btn.set(logoBox.left - tube.left, logoBox.top - tube.top, logoBox.right - tube.left, logoBox.bottom - tube.top)
+            if (lit == LOGO) c.drawRoundRect(btn, CELL_RADIUS * d, CELL_RADIUS * d, press) else buttonGlass.round(c, btn, CELL_RADIUS * d, false)
+            var cx = btn.centerX().toInt(); var cy = btn.centerY().toInt()
+            logo.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
+            logo.draw(c)
+            // the settings cog under it
             btn.set(cogBox.left - tube.left, cogBox.top - tube.top, cogBox.right - tube.left, cogBox.bottom - tube.top)
-            if (lit) c.drawRoundRect(btn, CELL_RADIUS * d, CELL_RADIUS * d, press) else buttonGlass.round(c, btn, CELL_RADIUS * d, false)
-            val s = (ICON * d * 1.1f).toInt(); val cx = btn.centerX().toInt(); val cy = btn.centerY().toInt()
-            cog.setTint(if (lit) Color.WHITE else INK)
+            if (lit == COG) c.drawRoundRect(btn, CELL_RADIUS * d, CELL_RADIUS * d, press) else buttonGlass.round(c, btn, CELL_RADIUS * d, false)
+            cx = btn.centerX().toInt(); cy = btn.centerY().toInt()
+            cog.setTint(if (lit == COG) Color.WHITE else INK)
             cog.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
             cog.draw(c)
             // the held emoji button at the foot, where the finger is
@@ -186,16 +209,17 @@ class DockView(
         }
         if (handed) return forward(this, e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (cogWindow.isShowing) cogView.lit = onCog(e.x, e.y)
+            MotionEvent.ACTION_MOVE -> if (cogWindow.isShowing) cogView.lit = pick(e.x, e.y)
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
                 val which = held
-                val toSettings = cogWindow.isShowing && onCog(e.x, e.y)
+                val raised = if (cogWindow.isShowing) pick(e.x, e.y) else 0
                 hideCog()
                 // a quick tap still shows the whole flash
                 postDelayed(release, (heldUntil - SystemClock.uptimeMillis()).coerceAtLeast(0))
                 when {
-                    toSettings -> onSettings()
+                    raised == COG -> onSettings()
+                    raised == LOGO -> onOpensolr()
                     !longDone && which != 0 && at(e.x, e.y) == which -> if (which == EMOJI) onEmoji() else onHide()
                 }
             }
@@ -217,6 +241,10 @@ class DockView(
         private const val HOLD_MS = 260L
         /** The raised settings cog: its height, and its distance above the dock (well clear of the finger that holds emoji), in dp. */
         private const val COG_H = 48f
+        /** Between the cog and the logo in the tube, in dp. */
+        private const val BUTTON_GAP = 6f
+        private const val COG = 1
+        private const val LOGO = 2
         private const val COG_GAP = 64f
         /** The tube's glass around the two buttons, in dp. */
         private const val TUBE_PAD = 4f
