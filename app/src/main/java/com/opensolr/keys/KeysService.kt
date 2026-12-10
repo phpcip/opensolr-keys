@@ -31,9 +31,10 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         /** The dock of buttons under the keys: its distance from the last row above it. */
         const val DOCK_TOP_DP = 4f
         /** The floating keyboard's grip on top, and its strip under the keys with the emoji and hide buttons. */
-        /** The room the dock leaves at its left end for the floating keyboard's resize line. */
-        const val FLOAT_CORNER_ROOM_DP = 26f
-        const val FLOAT_STRIP_DP = 42
+        /** The floating keyboard's room at each side for the resize line round the emoji button, and its dock's height
+         *  (the button 14dp from the bottom, as from the side: its corner round the same centre as the panel's). */
+        const val FLOAT_SIDE_DP = 10f
+        const val FLOAT_STRIP_DP = 52
     }
     private lateinit var prefs: Prefs
     private lateinit var feedback: Feedback
@@ -274,7 +275,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     }
 
     /** The dock under the keys: emoji at the far left (held, the settings cog and the Opensolr logo rise over it), hide at the far right. */
-    private fun dock(cornerRoom: Float = 0f): DockView = DockView(this,
+    private fun dock(sideRoom: Float = 0f): DockView = DockView(this,
         onEmoji = { toggleEmoji() },
         onSettings = {
             feedback.key(Feedback.Kind.STANDARD)
@@ -291,7 +292,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         onDown = { feedback.key(Feedback.Kind.STANDARD) },
         longPressMs = { prefs.longPressMs.toLong() },
         forward = { v, e -> forwardToKeys(v, e) },
-        cornerRoom = cornerRoom
+        sideRoom = sideRoom
     ).apply { top = DOCK_TOP_DP * d }
 
     /** The radius of the screen's bottom corners, as the phone reports it (0 where it does not). */
@@ -318,7 +319,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         root.addView(GripView(this, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
             0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (GripView.HEIGHT * d).roundToInt()))
         // under the keys: the dock of the keyboard's own buttons, the emoji button clear of the resize line
-        val strip = dock(FLOAT_CORNER_ROOM_DP)
+        val strip = dock(FLOAT_SIDE_DP)
+        // the keyboard grown by a little at each side and at the bottom: the line fits round the emoji button, which keeps
+        // its place against the keys
+        h.extraWidth = 2 * FLOAT_SIDE_DP * d
+        content.layoutParams = (content.layoutParams as LinearLayout.LayoutParams).apply {
+            leftMargin = (FLOAT_SIDE_DP * d).roundToInt(); rightMargin = (FLOAT_SIDE_DP * d).roundToInt()
+        }
         root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (FLOAT_STRIP_DP * d).roundToInt()))
         spacer = strip
         emojiPanel = null

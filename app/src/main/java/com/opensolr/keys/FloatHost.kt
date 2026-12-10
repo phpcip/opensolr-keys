@@ -22,6 +22,8 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     private var fy = prefs.floatY / 1000f
     /** The panel's width against its smallest; the keys grow with it (set by the keyboard). */
     var scale = 1f
+    /** Width the panel has on top of its share, in px: the room at its sides for the resize line. */
+    var extraWidth = 0f
     /** The panel's corner radius: the resize line in its bottom left corner runs along it. */
     var radius = 0f
         set(v) { field = v; mark = null; invalidate() }
@@ -54,7 +56,7 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         // the keyboard takes a little over half the width; the window is the whole screen, the app shows around the keys
-        val pw = (w * WIDTH_SHARE * scale).coerceAtMost(w - 2 * margin).roundToInt()
+        val pw = (w * WIDTH_SHARE * scale + extraWidth).coerceAtMost(w - 2 * margin).roundToInt()
         if (panel.layoutParams.width != pw) panel.layoutParams = (panel.layoutParams as LayoutParams).apply { width = pw }
         measureChild(panel, MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
         setMeasuredDimension(w, h)
@@ -80,7 +82,7 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 
     /** The largest scale the screen holds, for a panel now [scaleNow] times its smallest and [panelHeight] tall. */
     fun largestScale(scaleNow: Float): Float {
-        val byWidth = (width - 2 * margin) / smallestWidth()
+        val byWidth = (width - 2 * margin - extraWidth) / smallestWidth()
         val room = height - topEdge() - bottomEdge()
         // the panel grows less than in proportion (its bars keep their height): this bound is on the safe side
         val byHeight = if (panel.height > 0) scaleNow * room / panel.height else byWidth
@@ -136,11 +138,12 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
         c.restore()
     }
 
-    /** Whether ([x], [y]) is in the bottom left corner, where the line is. */
+    /** Whether ([x], [y]) is on the line: in the bottom left corner, outside the emoji button the line wraps. */
     private fun onCorner(x: Float, y: Float): Boolean {
         val lx = x - panel.translationX; val ly = y - panel.translationY
-        val z = MARK_LEN * d
-        return lx >= 0 && lx < z && ly <= panel.height && ly > panel.height - z
+        val z = MARK_ZONE * d; val free = MARK_FREE * d
+        if (lx < 0 || lx >= z || ly > panel.height || ly <= panel.height - z) return false
+        return lx < free || ly > panel.height - free
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
@@ -184,11 +187,14 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
 
     private companion object {
         const val WIDTH_SHARE = 0.55f
-        /** The corner line: its distance from the panel's edges, how far along each side it reaches (also the corner a
-         *  touch pulls), its stroke (the grip's thickness), in dp. */
-        const val MARK_INSET = 6f
-        const val MARK_LEN = 28f
+        /** The corner line, in dp: its middle's distance from the panel's edges (between them and the emoji button, 14dp
+         *  in, its corner round the same centre as the panel's), how far along each side it reaches, its stroke (the
+         *  grip's thickness); the corner a touch pulls it in, and the strip outside the button within it. */
+        const val MARK_INSET = 9f
+        const val MARK_LEN = 32f
         const val MARK_WIDTH = 4f
+        const val MARK_ZONE = 44f
+        const val MARK_FREE = 14f
     }
 }
 

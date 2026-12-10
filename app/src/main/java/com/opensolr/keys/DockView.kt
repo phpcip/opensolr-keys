@@ -27,8 +27,11 @@ class DockView(
     private val longPressMs: () -> Long,
     /** A touch on the band away from the buttons, handed to the keys. */
     private val forward: (View, MotionEvent) -> Boolean,
-    /** Room left free at the left end, in dp: the floating keyboard's resize line sits in that corner. */
-    private val cornerRoom: Float = 0f
+    /**
+     * Floating, in dp: the room the keyboard has grown by at each side, by which the buttons sit further in; the band then
+     * reaches the bottom, and the resize line wraps the emoji button's bottom left corner.
+     */
+    private val sideRoom: Float = 0f
 ) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val glass = Glass.silver(d)
@@ -145,13 +148,13 @@ class DockView(
         }
     }
 
-    private fun layoutBand() { band.set(0f, top, width.toFloat(), top + HEIGHT * d) }
+    private fun layoutBand() { band.set(0f, top, width.toFloat(), if (sideRoom > 0f) height.toFloat() else top + HEIGHT * d) }
 
     /** The button [which] at its place on the band: emoji at the far left, hide at the far right. */
     private fun cellOf(which: Int, out: RectF) {
-        val w = BUTTON * d; val m = MARGIN * d
-        val t = band.top + 2 * d; val b = band.bottom - 2 * d
-        if (which == EMOJI) out.set(m + cornerRoom * d, t, m + cornerRoom * d + w, b) else out.set(band.right - m - w, t, band.right - m, b)
+        val w = BUTTON * d; val m = (MARGIN + sideRoom) * d
+        val t = band.top + 2 * d; val b = t + (HEIGHT - 4) * d
+        if (which == EMOJI) out.set(m, t, m + w, b) else out.set(band.right - m - w, t, band.right - m, b)
     }
 
     private val buttons = intArrayOf(EMOJI, HIDE)
