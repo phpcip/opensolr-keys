@@ -84,10 +84,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private var split = false
     private var splitRows = false
 
-    // the iOS 27 keyboard's measures (Apple's iOS 27 UI Kit): 6 between keys, 6.67 at the sides, the rest from the key height
-    private val gap = 6 * d
-    private val side = 6.67f * d
-    private val topPad = 7 * d
+    // the keyboard keeps the iOS 27 height; the keys fill it, with thin gaps between them, as big as they can be
+    private val gap = 3 * d
+    private val side = 4 * d
+    private val topPad = 4 * d
     private val bottomPad = 4 * d
     private var radius = 0f
     private var rowGap = 0f
@@ -135,7 +135,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
     fun keyboardHeight(): Int {
         val kh = baseKeyDp * d * sizePercent / 100f
         val rowsH = rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()
-        return (topPad + rowsH + (rows.size - 1) * kh * rowGapShare() + bottomPad).roundToInt()
+        return (IOS_TOP * d + rowsH + (rows.size - 1) * kh * rowGapShare() + IOS_BOTTOM * d).roundToInt()
+    }
+
+    /** The key height that fills the keyboard's height, all but the pads above and below and the gaps between rows. */
+    private fun fillKeyH(): Float {
+        val scales = rows.sumOf { r -> (r.firstOrNull()?.heightScale ?: 1f).toDouble() }.toFloat()
+        return (keyboardHeight() - topPad - bottomPad - (rows.size - 1) * gap) / scales
     }
 
     private fun rowGapShare() = if (mode.pad) PAD_ROW_GAP else ROW_GAP
@@ -151,11 +157,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
         for (k in keys) k.shape = null
         if (wInt == 0) return
         val w = wInt.toFloat()
-        keyH = baseKeyDp * d * sizePercent / 100f
-        radius = keyH * (if (mode.pad) PAD_RADIUS else KEY_RADIUS)
-        rowGap = keyH * rowGapShare()
         split = !mode.pad && resources.configuration.smallestScreenWidthDp >= SPLIT_MIN_DP
         if (split != splitRows) { rows = Layouts.rows(mode, split); keys = rows.flatten(); splitRows = split }
+        keyH = fillKeyH()
+        radius = keyH * (if (mode.pad) PAD_RADIUS else KEY_RADIUS)
+        rowGap = gap
         if (split) { layoutSplit(w); return }
         unit = (w - 2 * side - 9 * gap) / 10f
         var y = topPad
@@ -702,6 +708,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val SPLIT_MIN_DP = 600
         /** The gap between split keys, as a share of a key's width (the Samsung keyboard's). */
         const val SPLIT_GAP = 0.24f
+        /** The iOS 27 keyboard's pads above and below the keys (dp), which with its row gaps make the keyboard's height. */
+        const val IOS_TOP = 7f
+        const val IOS_BOTTOM = 4f
         /** iOS 27, as shares of the key height: corner 8.5 and row gap 11 on 43 keys; on the number pad corner 10 and gap 6 on 48 keys. */
         const val KEY_RADIUS = 8.5f / 43f
         const val ROW_GAP = 11f / 43f

@@ -294,6 +294,13 @@ object Dictionary {
 
     fun contains(word: String): Boolean = model?.contains(word.lowercase()) == true
 
+    /** True when the dictionary has [word] or a word of the same letters with diacritics; also while it is not loaded yet. */
+    fun knows(word: String): Boolean {
+        val m = model ?: return true
+        val lw = word.lowercase()
+        return m.contains(lw) || m.family(strip(lw)).isNotEmpty()
+    }
+
     private fun bigram(m: Model, a: String?, b: String?): Int {
         if (a == null || b == null) return 0
         val i1 = m.idOf(a); if (i1 < 0) return 0

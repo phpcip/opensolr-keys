@@ -65,6 +65,12 @@ class Around {
         return true
     }
 
+    /** True while the copy follows the field (nothing the keyboard did not do has happened since it was read). */
+    val current: Boolean get() = known
+
+    /** The whole text of the field, when the copy is current and holds all of it; else null. */
+    fun whole(): String? = if (known && beforeWhole && afterWhole) before.toString() + after else null
+
     /** The last [n] characters before the cursor (fewer at the start of the field). */
     fun before(n: Int): String = before.substring(maxOf(0, before.length - n))
 
@@ -77,7 +83,7 @@ class Around {
     /** [text] written over the selection, the cursor after it. */
     fun commit(text: CharSequence) {
         before.append(text)
-        if (before.length > 2 * BEFORE) before.delete(0, before.length - BEFORE)
+        if (before.length > 2 * BEFORE) { before.delete(0, before.length - BEFORE); beforeWhole = false }
         if (start >= 0) { start += text.length; end = start }
         expect()
     }

@@ -107,6 +107,7 @@ class Prefs(ctx: Context) {
     fun useEmoji(e: String) { recentEmoji = listOf(e) + recentEmoji.filter { it != e } }
 
     fun learn(word: String) { learned = learned + word.lowercase() }
+    fun learn(words: Collection<String>) { learned = learned + words.map { it.lowercase() } }
     fun forget(word: String) { learned = learned - word.lowercase() }
 
     /** Every setting, the words kept as typed and the recent emoji, as one JSON file for another phone. */

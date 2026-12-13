@@ -20,6 +20,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private companion object {
         /** Word suggestions on the bar at once. */
         const val WORD_CHIPS = 3
+        /** The most unknown words one field keeps track of. */
+        const val MAX_UNKNOWN = 500
         /** The suggestion bar's height in dp: only as tall as its chips. */
         const val BAR_DP = 32
         /** The floating keyboard's key height in dp at 100% size. */
@@ -63,6 +65,10 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private var undo: Undo? = null
     /** The corrections made in this field (typed to fixed), newest last: deleting back into one of them takes it back. */
     private val recent = ArrayDeque<Pair<String, String>>()
+    /** The words of this field whose correction was deleted (lowercase): written again, they stand as typed and are learned. */
+    private val takenBack = HashSet<String>()
+    /** The words typed in this field that no dictionary knows, left as written (lowercase): learned once the text goes out with them. */
+    private val unknown = LinkedHashSet<String>()
     private var lastKeyAt = 0L
     /** The last word written that the next word may still change (ca/că, their/there). */
     private class Pending(val prev: String?, val word: String)
@@ -430,12 +436,16 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** A field opens (on the text thread): its text, its rules, a clean slate for what the keyboard remembers of the last one. */
     private fun startField(info: EditorInfo, restarting: Boolean, fresh: Boolean, correct: Boolean, caps: Int) {
         clipKnown = false
+        // the same field started again empty (a chat after its send button): the text went out
+        if (restarting && android.os.Build.VERSION.SDK_INT >= 30 &&
+            info.getInitialTextBeforeCursor(1, 0)?.isEmpty() == true && info.getInitialTextAfterCursor(1, 0)?.isEmpty() == true
+        ) textWent()
         around.reset(info)
         if (fresh) { emojiSearch = null; stickyEmoji = null }
         autocorrect = correct
         capsFlags = caps
         lastCorrection = null; rejectedWord = null; pending = null; phantom = null
-        if (!restarting) { undo = null; recent.clear() }
+        if (!restarting) { undo = null; recent.clear(); takenBack.clear(); unknown.clear() }
         updateShift()
         updateBar()
         // a code that came in the last minutes goes into a code field the moment it opens
@@ -554,6 +564,12 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (::bar.isInitialized) bar.quiet = chips.isNotEmpty()
     }
 
+    override fun onFinishInput() {
+        // the field closes (sent, or left with its text in it): the words kept in it are learned
+        work.post { textWent() }
+        super.onFinishInput()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         viewWasHidden = true
         inlineGen++
@@ -573,8 +589,17 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private fun selectionMoved(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int) {
         // the cursor moved by itself or by a tap elsewhere: the word being taken back is left as it is
         if (undo != null && SystemClock.uptimeMillis() - lastKeyAt > 300 && (newSelStart != oldSelStart || newSelEnd != oldSelEnd)) undo = null
+        // the cursor jumped to the start by the app's hand: the field may have been emptied (a chat's send button)
+        val toStart = newSelEnd == 0 && oldSelEnd > 0
+        val text = if (toStart) around.whole() else null
+        val last = if (toStart) wordAtCursor() else ""
+        val ours = around.onSelection(newSelStart, newSelEnd)
+        if (toStart && !ours) {
+            val ic = currentInputConnection
+            if (ic != null && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { noteUnknown(last); learnKept(text) }
+        }
         // the editor confirming the keyboard's own edit: the shift and the bar were already made for it
-        if (around.onSelection(newSelStart, newSelEnd) && barFresh) return
+        if (ours && barFresh) return
         updateShift()
         updateBar()
     }
@@ -590,8 +615,57 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val lw = w.lowercase()
         if (u.learnedNow && lw != u.typed.lowercase()) prefs.forget(u.typed)
         if (lw.isEmpty() || lw == u.fixed.lowercase() || lw in prefs.learned) return
-        if (chooseFix(prev, w, null) != null || Dictionary.isAmbiguous(w)) prefs.learn(w)
+        if (lw in takenBack || chooseFix(prev, w, null) != null || Dictionary.isAmbiguous(w)) prefs.learn(w) else noteUnknown(w)
     }
+
+    /** The word around the cursor in the keyboard's copy of the text (empty in the emoji search or with a selection). */
+    private fun wordAtCursor(): String {
+        if (emojiSearch != null || around.selected || !around.current) return ""
+        return wordAtEnd(around.before(48)) + wordAtStart(around.after(48))
+    }
+
+    /** [w] is tracked when no dictionary knows it and it is not one of the user's words yet. */
+    private fun noteUnknown(w: String) {
+        if (!autocorrect || w.isEmpty() || w.startsWith(":")) return
+        val lw = w.lowercase()
+        if (lw in prefs.learned || Dictionary.knows(lw)) return
+        unknown.add(lw)
+        if (unknown.size > MAX_UNKNOWN) unknown.remove(unknown.first())
+    }
+
+    /**
+     * The text went out (Enter, the app emptied or restarted the field, the field closed): the unknown words written in it
+     * and still there are learned. [text] is the whole field when the keyboard holds all of it; else the words deleted with
+     * the keys are already off the list.
+     */
+    private fun learnKept(text: String?) {
+        if (unknown.isEmpty()) return
+        val keep = if (text == null) unknown.toList() else unknown.filter { hasWord(text, it) }
+        unknown.clear()
+        if (keep.isNotEmpty()) prefs.learn(keep)
+    }
+
+    private fun textWent() {
+        noteUnknown(wordAtCursor())
+        learnKept(around.whole())
+    }
+
+    /** True when [lw] stands in [text] as a whole word, in any case. */
+    private fun hasWord(text: String, lw: String): Boolean {
+        var i = text.indexOf(lw, ignoreCase = true)
+        while (i >= 0) {
+            val e = i + lw.length
+            val startOk = i == 0 || !(text[i - 1].isLetter() || text[i - 1] == '\'')
+            val endOk = e == text.length || !(text[e].isLetter() || text[e] == '\'')
+            if (startOk && endOk) return true
+            i = text.indexOf(lw, i + 1, ignoreCase = true)
+        }
+        return false
+    }
+
+    /** The words in [text] (letters and apostrophes), lowercase. */
+    private fun wordsIn(text: CharSequence): List<String> =
+        Regex("[\\p{L}']+").findAll(text).map { it.value.lowercase() }.toList()
 
     // ---- keys ----
 
@@ -705,6 +779,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             }
             KType.ENTER -> {
                 if (!picked) applyCorrection(ic)
+                // sent, or a line done: the unknown words kept in the text are learned
+                if (around.ensure(ic)) textWent()
                 val info = currentInputEditorInfo
                 val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
                 if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
@@ -723,6 +799,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                         erase(ic, before.length, 0)
                         write(ic, lc.first + before.last())
                         rejectedWord = lc.first
+                        takenBack.add(lc.first.lowercase())
                         // the word as typed is wanted: kept from now on, unless it is then rewritten
                         val had = lc.first.lowercase() in prefs.learned
                         prefs.learn(lc.first)
@@ -739,6 +816,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                 if (sel.isNullOrEmpty()) {
                     val w = currentWord(ic)
                     val u = undo
+                    // a word being deleted is no longer kept as written
+                    if (w.isNotEmpty()) unknown.remove((w + wordAfter(ic)).lowercase())
                     if (u != null) {
                         if (w.isNotEmpty()) u.inside = true
                         // the whole word is gone and the delete goes on into the text before it
@@ -746,8 +825,15 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                     } else if (w.isNotEmpty()) {
                         // deleting back into a word autocorrect wrote: whatever is written there instead is kept
                         val whole = w + wordAfter(ic)
-                        recent.lastOrNull { it.second == whole }?.let { c -> recent.remove(c); undo = Undo(c.first, c.second, false, true) }
+                        recent.lastOrNull { it.second == whole }?.let { c ->
+                            recent.remove(c); takenBack.add(c.first.lowercase()); undo = Undo(c.first, c.second, false, true)
+                        }
                     }
+                } else {
+                    // a selection deleted: its words are no longer kept, and the corrections in it are taken back
+                    val gone = wordsIn(sel).toHashSet()
+                    unknown.removeAll(gone)
+                    for (c in recent) if (c.second.lowercase() in gone) takenBack.add(c.first.lowercase())
                 }
                 if (!sel.isNullOrEmpty()) write(ic, "")
                 else {
@@ -819,6 +905,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         prev = revisePrevious(ic, prev, word)
         // the word written by hand where a correction was taken back is final
         if (u != null) { settle(u, prev, word); pending = null; return }
+        // written again after its correction was deleted: it stands as typed, from now on
+        if (word.lowercase() in takenBack) { prefs.learn(word); pending = null; return }
         if (word == rejectedWord || word.lowercase() in prefs.learned) { pending = null; used(word); return }
         val fixed = chooseFix(prev, word, null)
         if (fixed != null) {
@@ -828,7 +916,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             remember(word, fixed)
             word = fixed
             used(fixed)
-        }
+        } else noteUnknown(word)
         pending = if (Dictionary.isAmbiguous(word) && typed == Dictionary.strip(typed)) Pending(prev, word) else null
     }
 
@@ -1004,7 +1092,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         // words first: the correction the space key would make, then what the word may be the start of; the emoji after them
         val words = autocorrect && !whole.startsWith(":")
         val prev = if (words) previousWordIn(before, word) else null
-        val wantFix = words && undo?.inside != true && whole != rejectedWord && whole.lowercase() !in prefs.learned
+        val wantFix = words && undo?.inside != true && whole != rejectedWord && whole.lowercase().let { it !in prefs.learned && it !in takenBack }
         val ended = after.isEmpty()
         this.words.execute {
             if (gen != barGen) return@execute
