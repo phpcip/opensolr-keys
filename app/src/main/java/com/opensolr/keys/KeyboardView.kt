@@ -27,6 +27,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
     interface Listener {
         fun onKey(key: Key, text: String?)
         fun onPressed(key: Key)
+        /** A pressed key let go without typing (a slide off it, an alternative left unchosen). */
+        fun onDropped(key: Key)
         /** A held key (delete) acting again. */
         fun onRepeat(key: Key)
     }
@@ -595,17 +597,19 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun finish(k: Key, fire: Boolean) {
         removeCallbacks(longPress); removeCallbacks(repeat)
+        var typed = false
         if (accents.isShowing) {
             val chosen = accentView.selected()
             accents.dismiss()
-            if (fire && chosen != null) listener?.onKey(k, chosen)
+            if (fire && chosen != null) { listener?.onKey(k, chosen); typed = true }
         } else if (fire) {
             when (k.type) {
-                KType.CHAR -> listener?.onKey(k, if (mode == Mode.LETTERS && shift != Shift.OFF) k.text.uppercase() else k.text)
-                KType.SPACE, KType.ENTER -> listener?.onKey(k, k.text)
+                KType.CHAR -> { listener?.onKey(k, if (mode == Mode.LETTERS && shift != Shift.OFF) k.text.uppercase() else k.text); typed = true }
+                KType.SPACE, KType.ENTER -> { listener?.onKey(k, k.text); typed = true }
                 else -> {}
             }
         }
+        if (!typed && (k.type == KType.CHAR || k.type == KType.SPACE || k.type == KType.ENTER)) listener?.onDropped(k)
         activeKey = null; pressedKey = null; activePointer = -1
         if (preview.isShowing) { removeCallbacks(hidePreview); postDelayed(hidePreview, previewLingerMs) }
         invalidate()

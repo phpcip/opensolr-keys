@@ -473,7 +473,7 @@ object Dictionary {
     private fun split(m: Model, w: String, p: String?): Pair<String, Double>? {
         if (w.length < 4) return null
         var best: String? = null; var bestScore = Double.NEGATIVE_INFINITY
-        fun consider(a: String, b: String) {
+        fun consider(a: String, b: String, replaced: Boolean = false) {
             if (a == b) return
             // each half in the spelling the two are most often seen together in (in the, not în the)
             var wa = ""; var wb = ""; var pair = -1
@@ -487,11 +487,15 @@ object Dictionary {
             if (fa < SPLIT_MIN_FREQ || fb < SPLIT_MIN_FREQ) return
             if (letter && (if (a.length < 2) fa else fb) < SPLIT_LETTER_FREQ) return
             if (pair < (if (letter) SPLIT_LETTER_PAIR else SPLIT_MIN_PAIR)) return
-            val s = ln(1.0 + bigram(m, p, wa)) + UNI_WEIGHT * ln(1.0 + minOf(fa, fb)) + SPLIT_PAIR_WEIGHT * ln(1.0 + pair) - COST_SPLIT - (if (letter) SPLIT_LETTER_COST else 0.0)
+            // the word before fits the two only as far as the two go together (de la ha is no commoner than la ha);
+            // a letter taken for the space weighs the two by how often they come together, as one word is weighed (lanha is lângă)
+            val ctx = ln(1.0 + minOf(bigram(m, p, wa), pair))
+            val uni = if (replaced) UNI_WEIGHT * ln(1.0 + pair) else UNI_WEIGHT * ln(1.0 + minOf(fa, fb)) + SPLIT_PAIR_WEIGHT * ln(1.0 + pair)
+            val s = ctx + uni - COST_SPLIT - (if (letter) SPLIT_LETTER_COST else 0.0)
             if (s > bestScore) { bestScore = s; best = "$wa $wb" }
         }
         for (i in 1..w.length - 1) consider(w.substring(0, i), w.substring(i))
-        if (best == null) for (i in 2..w.length - 3) if (w[i] in "cvbnm") consider(w.substring(0, i), w.substring(i + 1))
+        if (best == null) for (i in 2..w.length - 3) if (w[i] in "cvbnm") consider(w.substring(0, i), w.substring(i + 1), true)
         return best?.let { it to bestScore }
     }
 

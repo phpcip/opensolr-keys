@@ -96,6 +96,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private val words = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "keys-words").apply { isDaemon = true } }
     /** Counts the bars asked for: an answer for an older one is dropped. */
     @Volatile private var barGen = 0
+    /**
+     * The letters likely to come next (the keys' invisible targets) follow the key presses: each press is counted on the keys'
+     * thread, the text thread notes the last press it has written, and only the answer for the latest press reaches the keys.
+     */
+    @Volatile private var pressSeq = 0
+    @Volatile private var textSeq = 0
+    private val letterLock = Any()
     private var barQueued = false
     /** The keys' thread: it takes the touches and draws what the finger does, and nothing else. */
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -416,7 +423,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             else -> getString(R.string.s_return)
         }
         if (!restarting) kb.shift = KeyboardView.Shift.OFF
-        work.post { startField(info, restarting, fresh, correct, caps) }
+        val seq = pressSeq
+        work.post { textSeq = seq; startField(info, restarting, fresh, correct, caps) }
     }
 
     /** A field opens (on the text thread): its text, its rules, a clean slate for what the keyboard remembers of the last one. */
@@ -596,6 +604,39 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                 else -> Feedback.Kind.STANDARD
             }
         )
+        if (key.type == KType.SHIFT || key.type == KType.MODE || key.type == KType.EMOJI) return
+        // the letters likely after this one are worked out the moment it is pressed: ready when the next finger lands
+        val seq = synchronized(letterLock) { ++pressSeq }
+        val ch = key.text.takeIf { key.type == KType.CHAR && kb.mode == Mode.LETTERS && it.length == 1 && it[0].isLetter() }
+        if (ch == null) offerLetters(seq, null) else work.post { lettersAfter(ch, seq) }
+    }
+
+    override fun onDropped(key: Key) {
+        // a press that typed nothing: the targets go back to the text as it is
+        val seq = pressSeq
+        work.post { textSeq = seq; updateBar() }
+    }
+
+    /** The keys' targets for the touch after [seq], unless a newer press came meanwhile. */
+    private fun offerLetters(seq: Int, v: FloatArray?) {
+        synchronized(letterLock) { if (seq == pressSeq) kb.nextLetter = v }
+    }
+
+    /** On the text thread: the letters likely after the word at the cursor with [ch] added (the key just pressed). */
+    private fun lettersAfter(ch: String, seq: Int) {
+        if (seq != pressSeq) return
+        val ic = currentInputConnection
+        val word = when {
+            emojiSearch != null || ic == null || !around.ensure(ic) || around.selected -> null
+            wordAtStart(around.after(48)).isNotEmpty() -> null
+            else -> {
+                val before = around.before(96)
+                // after a word picked from the bar this letter starts a new word
+                val done = phantom
+                if (done != null && before.endsWith(done)) "" else wordAtEnd(before)
+            }
+        }
+        offerLetters(seq, word?.let { Dictionary.nextLetters(it + ch) })
     }
 
     override fun onRepeat(key: Key) = feedback.tick()
@@ -610,7 +651,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                 // a one-time shift is used up by the character it capitalized
                 if (key.type != KType.DELETE && kb.shift == KeyboardView.Shift.ON) kb.shift = KeyboardView.Shift.OFF
                 val ic = currentInputConnection ?: return
-                work.post { typed(ic, key, text) }
+                val seq = pressSeq
+                work.post { typed(ic, key, text); textSeq = seq }
             }
         }
     }
@@ -896,6 +938,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
      */
     private fun planBar(gen: Int): Plan? {
         val p = Plan()
+        // the bar sets the keys' targets only for text that holds every key pressed so far (else the press has set them)
+        val seq = if (textSeq == pressSeq) pressSeq else -1
         val q = emojiSearch
         if (q != null) {
             p.search = "🔍 " + q.ifEmpty { getString(R.string.s_emoji_search) }
@@ -917,7 +961,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         // A selection: the words in it that autocorrect would fix, offered as the whole corrected text
         val selected = if (around.selected) ic.getSelectedText(0)?.toString() else null
         if (!selected.isNullOrEmpty()) {
-            kb.nextLetter = null
+            offerLetters(seq, null)
             val fixed = if (autocorrect) fixedText(selected) else null
             if (fixed != null) {
                 p.fix = fixed
@@ -936,14 +980,14 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val tail = if (after.isEmpty()) before.takeLast(24) else null
         val face = tail?.let { Emoji.emoticon(it) }
         if (face != null && tail != null) {
-            kb.nextLetter = null
+            offerLetters(seq, null)
             val typed = tail.takeLast(face.first)
             for (e in face.second) p.emojis.add(e to { stickyEmoji = face.second; replaceWord(typed, e); prefs.useEmoji(e) })
             return p
         }
         val whole = word + after
         if (whole.isEmpty()) {
-            kb.nextLetter = null
+            offerLetters(seq, null)
             // the word became an emoji: its suggestions stay, each tap adds one more
             stickyEmoji?.let { for (e in it) p.emojis.add(e to { commitEmoji(e) }) }
             p.home = false
@@ -954,7 +998,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         // the word just picked from the bar is done: nothing more to offer for it
         val done = phantom
         if (done != null) {
-            if (after.isEmpty() && before.endsWith(done)) { kb.nextLetter = null; return p }
+            if (after.isEmpty() && before.endsWith(done)) { offerLetters(seq, null); return p }
             phantom = null
         }
         // words first: the correction the space key would make, then what the word may be the start of; the emoji after them
@@ -964,13 +1008,12 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val ended = after.isEmpty()
         this.words.execute {
             if (gen != barGen) return@execute
-            // the letters likely to come next widen their keys' targets
-            val letters = if (ended) Dictionary.nextLetters(word) else null
+            // the letters likely to come next widen their keys' targets: given before the slower words below
+            offerLetters(seq, if (ended) Dictionary.nextLetters(word) else null)
             val fixed = if (wantFix) chooseFix(prev, whole, null) else null
             // the user's own words first, then the dictionary's
             val more = if (words && ended) (Learned.complete(word, WORD_CHIPS) + Dictionary.complete(prev, word, WORD_CHIPS)).distinctBy { it.lowercase() } else emptyList()
             val emojis = if (ended) Emoji.suggest(word) else emptyList()
-            kb.nextLetter = letters
             work.post {
                 if (gen != barGen) return@post
                 val r = Plan()
