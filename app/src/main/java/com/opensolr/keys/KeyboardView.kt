@@ -320,11 +320,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
             drawReturn(c, k.x + k.w / 2, k.y + k.h / 2, if (pressed) colorText else Color.WHITE)
             return
         }
-        // a flat square key with a faint shadow under it, fading over two pixels' worth of density
+        // a flat square key with a soft shadow under it, fading out over 3 dp (the gap to the next row)
         fill.color = KEY_SHADOW
         c.drawRect(k.x, k.y + k.h, k.x + k.w, k.y + k.h + d, fill)
         fill.color = KEY_SHADOW_SOFT
         c.drawRect(k.x, k.y + k.h + d, k.x + k.w, k.y + k.h + 2 * d, fill)
+        fill.color = KEY_SHADOW_FADE
+        c.drawRect(k.x, k.y + k.h + 2 * d, k.x + k.w, k.y + k.h + 3 * d, fill)
         fill.color = color
         c.drawRect(k.x, k.y, k.x + k.w, k.y + k.h, fill)
 
@@ -652,9 +654,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val TOUCH_LIFT = 0.08f
         /** How far outside its square, in its own width and height, a likely letter may still take a touch. */
         const val EDGE_REACH = 0.25f
-        /** The faint shadow under a key: the iOS shadow grey, a third opaque, then barely there. */
-        const val KEY_SHADOW = 0x59898A8D
-        const val KEY_SHADOW_SOFT = 0x1F898A8D
+        /** The shadow under a key: the iOS shadow grey, mostly opaque, then fading out. */
+        const val KEY_SHADOW = 0xB3898A8D.toInt()
+        const val KEY_SHADOW_SOFT = 0x66898A8D
+        const val KEY_SHADOW_FADE = 0x26898A8D
         /** The spread of the touch around the aimed key; at a key's centre nothing else can win. */
         const val TARGET_SIGMA = 0.35f
         /** Every letter keeps some chance, so an unexpected letter is still typed from its own key. */
