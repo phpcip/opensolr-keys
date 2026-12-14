@@ -679,8 +679,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             }
         )
         if (key.type == KType.SHIFT || key.type == KType.MODE || key.type == KType.EMOJI) return
-        // the letters likely after this one are worked out the moment it is pressed: ready when the next finger lands
-        val seq = synchronized(letterLock) { ++pressSeq }
+        // the letters likely after this one are worked out the moment it is pressed; until they are ready the next touch
+        // is read by the keys' squares alone, never by the letters that were likely before this one
+        val seq = synchronized(letterLock) { kb.nextLetter = null; ++pressSeq }
         val ch = key.text.takeIf { key.type == KType.CHAR && kb.mode == Mode.LETTERS && it.length == 1 && it[0].isLetter() }
         if (ch == null) offerLetters(seq, null) else work.post { lettersAfter(ch, seq) }
     }

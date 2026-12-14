@@ -17,7 +17,7 @@ import kotlin.math.min
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The keys, drawn to match the iOS keyboard: big rounded keys, bottom shadow line, preview balloon. */
+/** The keys: big square keys with thin gaps, the preview balloon above a pressed letter. */
 // the round return key's colours, read once
 private val ReturnPressed = Color.parseColor("#A9C3EE")
 private val ReturnFill = Color.parseColor("#C9DAF5")
@@ -84,12 +84,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private var split = false
     private var splitRows = false
 
-    // the keyboard keeps the iOS 27 height; the keys fill it, with thin gaps between them, as big as they can be
+    // the keyboard keeps the iOS 27 height; the keys fill it, square, with the same thin gap between them and around them
     private val gap = 3 * d
-    private val side = 4 * d
-    private val topPad = 4 * d
-    private val bottomPad = 4 * d
-    private var radius = 0f
+    private val side = gap
+    private val topPad = gap
+    private val bottomPad = gap
     private var rowGap = 0f
     private var unit = 0f
     private var keyH = 0f
@@ -154,13 +153,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun layoutKeys(wInt: Int) {
         baseDirty = true
-        for (k in keys) k.shape = null
         if (wInt == 0) return
         val w = wInt.toFloat()
         split = !mode.pad && resources.configuration.smallestScreenWidthDp >= SPLIT_MIN_DP
         if (split != splitRows) { rows = Layouts.rows(mode, split); keys = rows.flatten(); splitRows = split }
         keyH = fillKeyH()
-        radius = keyH * (if (mode.pad) PAD_RADIUS else KEY_RADIUS)
         rowGap = gap
         if (split) { layoutSplit(w); return }
         unit = (w - 2 * side - 9 * gap) / 10f
@@ -187,28 +184,21 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     }
                 }
                 r == last - 1 -> {
+                    // shift and delete at the sides, the keys between them share all the rest
                     val first = row.first(); val lastK = row.last()
                     first.x = side; first.w = unit * first.weight
                     lastK.w = unit * lastK.weight; lastK.x = w - side - lastK.w
                     val mid = row.subList(1, row.size - 1)
-                    if (mid.size == 7) {
-                        val total = 7 * unit + 6 * gap
-                        var x = (w - total) / 2
-                        for (k in mid) { k.x = x; k.w = unit; x += unit + gap }
-                    } else {
-                        val big = gap * 2.3f
-                        val start = first.x + first.w + big
-                        val end = lastK.x - big
-                        val kw = (end - start - (mid.size - 1) * gap) / mid.size
-                        var x = start
-                        for (k in mid) { k.x = x; k.w = kw; x += kw + gap }
-                    }
+                    val start = first.x + first.w + gap
+                    val kw = (lastK.x - gap - start - (mid.size - 1) * gap) / mid.size
+                    var x = start
+                    for (k in mid) { k.x = x; k.w = kw; x += kw + gap }
                 }
                 else -> {
-                    // a row of fewer than ten keys keeps their width and sits in the middle, as on iOS
-                    val total = row.size * unit + (row.size - 1) * gap
-                    var x = (w - total) / 2
-                    for (k in row) { k.x = x; k.w = unit; x += unit + gap }
+                    // every row runs from edge to edge: a row of fewer keys has wider keys
+                    val kw = (w - 2 * side - (row.size - 1) * gap) / row.size
+                    var x = side
+                    for (k in row) { k.x = x; k.w = kw; x += kw + gap }
                 }
             }
             y += rh + rowGap
@@ -330,10 +320,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
             drawReturn(c, k.x + k.w / 2, k.y + k.h / 2, if (pressed) colorText else Color.WHITE)
             return
         }
-        // the iOS 27 key: flat, no shadow and no border, with Apple's continuous corners (outline made with the layout)
+        // a flat square key: no corners, no shadow, no border
         fill.color = color
-        val shape = k.shape ?: Path().also { smoothRect(it, k.x, k.y, k.w, k.h, radius); k.shape = it }
-        c.drawPath(shape, fill)
+        c.drawRect(k.x, k.y, k.x + k.w, k.y + k.h, fill)
 
         val cx = k.x + k.w / 2; val cy = k.y + k.h / 2
         val shiftOn = k.type == KType.SHIFT && shift != Shift.OFF
@@ -369,46 +358,6 @@ class KeyboardView(ctx: Context) : View(ctx) {
             KType.DELETE -> drawDelete(c, cx, cy, ink)
             KType.EMOJI -> drawEmoji(c, cx, cy, ink)
         }
-    }
-
-    /**
-     * A rounded rectangle with Apple's continuous corner: the curve eases into the straight edge instead of meeting it
-     * at a point (corner smoothing 60%, the value of the keys in Apple's iOS 27 UI Kit).
-     */
-    private fun smoothRect(p: Path, x: Float, y: Float, w: Float, h: Float, r0: Float) {
-        p.reset()
-        val budget = min(w, h) / 2
-        val r = min(r0, budget)
-        if (r <= 0f) { p.addRect(x, y, x + w, y + h, Path.Direction.CW); return }
-        val s = min(CORNER_SMOOTHING, budget / r - 1f).coerceAtLeast(0f)
-        val pp = min((1 + s) * r, budget)
-        val arc = 90f * (1 - s)
-        val rad = Math.PI / 180
-        val arcLen = (kotlin.math.sin(arc / 2 * rad) * r * kotlin.math.sqrt(2.0)).toFloat()
-        val p34 = (r * kotlin.math.tan((90f - arc) / 4 * rad)).toFloat()
-        val beta = 45f * s * rad
-        val c = (p34 * kotlin.math.cos(beta)).toFloat()
-        val dd = (c * kotlin.math.tan(beta)).toFloat()
-        val b = (pp - arcLen - c - dd) / 3
-        val a = 2 * b
-        val o = rect
-        p.moveTo(x + w - pp, y)
-        p.rCubicTo(a, 0f, a + b, 0f, a + b + c, dd)
-        o.set(x + w - 2 * r, y, x + w, y + 2 * r); p.arcTo(o, -45f - arc / 2, arc)
-        p.rCubicTo(dd, c, dd, b + c, dd, a + b + c)
-        p.lineTo(x + w, y + h - pp)
-        p.rCubicTo(0f, a, 0f, a + b, -dd, a + b + c)
-        o.set(x + w - 2 * r, y + h - 2 * r, x + w, y + h); p.arcTo(o, 45f - arc / 2, arc)
-        p.rCubicTo(-c, dd, -(b + c), dd, -(a + b + c), dd)
-        p.lineTo(x + pp, y + h)
-        p.rCubicTo(-a, 0f, -(a + b), 0f, -(a + b + c), -dd)
-        o.set(x, y + h - 2 * r, x + 2 * r, y + h); p.arcTo(o, 135f - arc / 2, arc)
-        p.rCubicTo(-dd, -c, -dd, -(b + c), -dd, -(a + b + c))
-        p.lineTo(x, y + pp)
-        p.rCubicTo(0f, -a, 0f, -(a + b), dd, -(a + b + c))
-        o.set(x, y, x + 2 * r, y + 2 * r); p.arcTo(o, 225f - arc / 2, arc)
-        p.rCubicTo(c, -dd, b + c, -dd, a + b + c, -dd)
-        p.close()
     }
 
     private fun drawShift(c: Canvas, cx: Float, cy: Float, ink: Int, state: Shift) {
@@ -480,9 +429,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     /** Any touch on the keyboard goes to the nearest key: edges and gaps count as the key beside them. */
     /**
-     * The key under the finger, as iOS picks it: the touch point is lifted a little (fingers land below the centre
-     * of what they aim at), and among the letter keys around it the ones the dictionary expects next win a larger,
-     * invisible target. A touch on the middle of a key is always that key; the likelihood only decides the borders.
+     * The key under the finger: the touch point is lifted a little (fingers land below the centre of what they aim at).
+     * The letters the dictionary expects next may take a touch only near their own edge: a letter competes only when the
+     * touch is within [EDGE_REACH] of its square, so most of every key, its middle, is always that key.
      */
     private fun keyAt(x: Float, yRaw: Float): Key? {
         val y = yRaw - keyH * TOUCH_LIFT
@@ -512,9 +461,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
         var pick = geometric; var bestScore = -1f
         for (k in keys) {
             if (!isLetterKey(k)) continue
+            if (k !== geometric) {
+                val ex = when { x < k.x -> k.x - x; x > k.x + k.w -> x - k.x - k.w; else -> 0f }
+                val ey = when { y < k.y -> k.y - y; y > k.y + k.h -> y - k.y - k.h; else -> 0f }
+                if (ex > k.w * EDGE_REACH || ey > k.h * EDGE_REACH) continue
+            }
             val dxn = (x - (k.x + k.w / 2)) / k.w
             val dyn = (y - (k.y + k.h / 2)) / k.h
-            if (abs(dxn) > TARGET_REACH || abs(dyn) > TARGET_REACH) continue
             val likely = p[k.text[0] - 'a'] + LIKELY_FLOOR
             val score = likely * kotlin.math.exp(-(dxn * dxn + dyn * dyn) / (2f * TARGET_SIGMA * TARGET_SIGMA))
             if (score > bestScore) { bestScore = score; pick = k }
@@ -691,8 +644,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
         /** The touch point is read this much of a key height above the finger. */
         const val TOUCH_LIFT = 0.08f
-        /** How far, in key widths and heights from a key's centre, a touch may still count for it. */
-        const val TARGET_REACH = 0.9f
+        /** How far outside its square, in its own width and height, a likely letter may still take a touch. */
+        const val EDGE_REACH = 0.25f
         /** The spread of the touch around the aimed key; at a key's centre nothing else can win. */
         const val TARGET_SIGMA = 0.35f
         /** Every letter keeps some chance, so an unexpected letter is still typed from its own key. */
@@ -711,12 +664,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
         /** The iOS 27 keyboard's pads above and below the keys (dp), which with its row gaps make the keyboard's height. */
         const val IOS_TOP = 7f
         const val IOS_BOTTOM = 4f
-        /** iOS 27, as shares of the key height: corner 8.5 and row gap 11 on 43 keys; on the number pad corner 10 and gap 6 on 48 keys. */
-        const val KEY_RADIUS = 8.5f / 43f
+        /** iOS 27, as shares of the key height: row gap 11 on 43 keys; on the number pad 6 on 48 keys. */
         const val ROW_GAP = 11f / 43f
-        const val PAD_RADIUS = 10f / 48f
         const val PAD_ROW_GAP = 6f / 48f
-        const val CORNER_SMOOTHING = 0.6f
         /** The pads' return key keeps its own corner, in dp. */
         const val ENTER_RADIUS = 5f
         /** Touch noise: a contact this soon after another, this close to it (in key sizes), is the same touch. */
@@ -754,17 +704,17 @@ class KeyboardView(ctx: Context) : View(ctx) {
             path.moveTo(r, top); path.lineTo(w - r, top); path.quadTo(w, top, w, top + r)
             if (flush == 1) {
                 // the body's right side runs straight down into the stem's
-                path.lineTo(w, h - radius); path.quadTo(w, h, w - radius, h)
+                path.lineTo(w, h)
             } else {
                 path.lineTo(w, bodyBottom - r); path.quadTo(w, bodyBottom, w - r, bodyBottom)
                 path.lineTo(kx1 + r, bodyBottom); path.quadTo(kx1, bodyBottom, kx1, bodyBottom + r)
-                path.lineTo(kx1, h - radius); path.quadTo(kx1, h, kx1 - radius, h)
+                path.lineTo(kx1, h)
             }
             if (flush == -1) {
-                path.lineTo(radius, h); path.quadTo(0f, h, 0f, h - radius)
+                path.lineTo(0f, h)
                 path.lineTo(0f, top + r); path.quadTo(0f, top, r, top)
             } else {
-                path.lineTo(kx0 + radius, h); path.quadTo(kx0, h, kx0, h - radius)
+                path.lineTo(kx0, h)
                 path.lineTo(kx0, bodyBottom + r); path.quadTo(kx0, bodyBottom, kx0 - r, bodyBottom)
                 path.lineTo(r, bodyBottom); path.quadTo(0f, bodyBottom, 0f, bodyBottom - r)
                 path.lineTo(0f, top + r); path.quadTo(0f, top, r, top)
