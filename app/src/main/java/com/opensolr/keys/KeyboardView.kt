@@ -17,7 +17,7 @@ import kotlin.math.min
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The keys: big square keys with thin gaps, the preview balloon above a pressed letter. */
+/** The keys: square keys of one size with thin gaps and a faint shadow, the preview balloon above a pressed letter. */
 // the round return key's colours, read once
 private val ReturnPressed = Color.parseColor("#A9C3EE")
 private val ReturnFill = Color.parseColor("#C9DAF5")
@@ -184,20 +184,20 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     }
                 }
                 r == last - 1 -> {
-                    // shift and delete at the sides, the keys between them share all the rest
+                    // the keys between shift and delete as wide as every other key; shift and delete share the rest
                     val first = row.first(); val lastK = row.last()
-                    first.x = side; first.w = unit * first.weight
-                    lastK.w = unit * lastK.weight; lastK.x = w - side - lastK.w
                     val mid = row.subList(1, row.size - 1)
-                    val start = first.x + first.w + gap
-                    val kw = (lastK.x - gap - start - (mid.size - 1) * gap) / mid.size
-                    var x = start
+                    val kw = min(unit, (w - 2 * side - (mid.size + 1) * gap - (first.weight + lastK.weight) * unit) / mid.size)
+                    val sideW = (w - 2 * side - mid.size * kw - (mid.size + 1) * gap) / 2
+                    first.x = side; first.w = sideW
+                    lastK.w = sideW; lastK.x = w - side - sideW
+                    var x = first.x + first.w + gap
                     for (k in mid) { k.x = x; k.w = kw; x += kw + gap }
                 }
                 else -> {
-                    // every row runs from edge to edge: a row of fewer keys has wider keys
-                    val kw = (w - 2 * side - (row.size - 1) * gap) / row.size
-                    var x = side
+                    // every key as wide as in a full row: a row of fewer keys is centred, with room at its ends
+                    val kw = min(unit, (w - 2 * side - (row.size - 1) * gap) / row.size)
+                    var x = (w - row.size * kw - (row.size - 1) * gap) / 2
                     for (k in row) { k.x = x; k.w = kw; x += kw + gap }
                 }
             }
@@ -320,7 +320,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
             drawReturn(c, k.x + k.w / 2, k.y + k.h / 2, if (pressed) colorText else Color.WHITE)
             return
         }
-        // a flat square key: no corners, no shadow, no border
+        // a flat square key with a faint shadow under it, fading over two pixels' worth of density
+        fill.color = KEY_SHADOW
+        c.drawRect(k.x, k.y + k.h, k.x + k.w, k.y + k.h + d, fill)
+        fill.color = KEY_SHADOW_SOFT
+        c.drawRect(k.x, k.y + k.h + d, k.x + k.w, k.y + k.h + 2 * d, fill)
         fill.color = color
         c.drawRect(k.x, k.y, k.x + k.w, k.y + k.h, fill)
 
@@ -436,7 +440,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private fun keyAt(x: Float, yRaw: Float): Key? {
         val y = yRaw - keyH * TOUCH_LIFT
         var best: Key? = null; var bestD = Float.MAX_VALUE
-        for (k in keys) {
+        // a touch level with a row is one of its keys: the room at the ends of a shorter row belongs to its end keys
+        val band = rows.firstOrNull { row -> row.firstOrNull { !it.round }?.let { k0 -> y >= k0.y - rowGap / 2 && y < k0.y + k0.h + rowGap / 2 } == true }
+        for (k in band ?: keys) {
             val dx = when { x < k.x -> k.x - x; x > k.x + k.w -> x - k.x - k.w; else -> 0f }
             val dy = when { y < k.y -> k.y - y; y > k.y + k.h -> y - k.y - k.h; else -> 0f }
             val dist = dx * dx + dy * dy
@@ -646,6 +652,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val TOUCH_LIFT = 0.08f
         /** How far outside its square, in its own width and height, a likely letter may still take a touch. */
         const val EDGE_REACH = 0.25f
+        /** The faint shadow under a key: the iOS shadow grey, a third opaque, then barely there. */
+        const val KEY_SHADOW = 0x59898A8D
+        const val KEY_SHADOW_SOFT = 0x1F898A8D
         /** The spread of the touch around the aimed key; at a key's centre nothing else can win. */
         const val TARGET_SIGMA = 0.35f
         /** Every letter keeps some chance, so an unexpected letter is still typed from its own key. */
