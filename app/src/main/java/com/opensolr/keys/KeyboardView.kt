@@ -301,6 +301,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
         if (k.type == KType.ENTER && k.round) {
+            // the same shadow as under the keys: the circle again a little lower, fading out over 3 dp
+            fill.color = KEY_SHADOW_FADE
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2 + 3 * d, k.w / 2, fill)
+            fill.color = KEY_SHADOW_SOFT
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2 + 2 * d, k.w / 2, fill)
+            fill.color = KEY_SHADOW
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2 + d, k.w / 2, fill)
             fill.color = if (pressed) ReturnPressed else ReturnFill
             c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2, fill)
             stroke.color = ReturnRim; stroke.strokeWidth = 1f * d
