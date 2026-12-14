@@ -30,7 +30,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         const val TOP_CORNER_DP = 16f
         /** The floating keyboard's corners, all four. */
         const val FLOAT_CORNER_DP = 24f
-        /** The dock of buttons under the keys: its distance from the last row above it. */
+        /** The floating keyboard's dock of buttons: its distance from the last row above it. */
         const val DOCK_TOP_DP = 4f
         /** The floating keyboard's grip on top, and its strip under the keys with the emoji and hide buttons. */
         /** The floating keyboard's room at each side for the resize line round the emoji button, and its dock's height
@@ -49,7 +49,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private var inline: InlineStrip? = null
     private var inlineGen = 0
     private lateinit var content: FrameLayout
-    private lateinit var spacer: View
+    private lateinit var spacer: DockView
     private var stripLow = false
     private lateinit var glass: Glass
     private var emojiPanel: EmojiPanel? = null
@@ -253,8 +253,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
         if (floating) return floatingView()
 
-        // under the keys: the dock of the keyboard's own buttons; the strip reaches the bottom of the screen, the gesture bar's
-        // space is under the dock, not under the keys
+        // under the keys: the strip over the gesture bar, the keyboard's own buttons in its corners beside the gesture line
         val strip = dock()
         root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (40 * d).roundToInt()))
         spacer = strip
@@ -319,7 +318,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         longPressMs = { prefs.longPressMs.toLong() },
         forward = { v, e -> forwardToKeys(v, e) },
         sideRoom = sideRoom
-    ).apply { top = DOCK_TOP_DP * d }
+    ).apply { bandTop = if (sideRoom > 0f) DOCK_TOP_DP * d else 0f; corner = screenCorner() }
 
     /** The radius of the screen's bottom corners, as the phone reports it (0 where it does not). */
     private fun screenCorner(): Float {
@@ -432,17 +431,35 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         }
         if (!restarting) kb.shift = KeyboardView.Shift.OFF
         val seq = pressSeq
-        work.post { textSeq = seq; startField(info, restarting, fresh, correct, caps) }
+        val started = inputStarted
+        inputStarted = false
+        work.post { textSeq = seq; startField(info, started, restarting, fresh, correct, caps) }
     }
 
-    /** A field opens (on the text thread): its text, its rules, a clean slate for what the keyboard remembers of the last one. */
-    private fun startField(info: EditorInfo, restarting: Boolean, fresh: Boolean, correct: Boolean, caps: Int) {
+    /** The field started (or started again) since the keys were last shown: its EditorInfo holds its text as it is now. */
+    @Volatile private var inputStarted = false
+
+    override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        inputStarted = true
+    }
+
+    /**
+     * A field opens (on the text thread): its text, its rules, a clean slate for what the keyboard remembers of the last one.
+     * [started] false: the keys shown again on a field that stayed open, whose text the app may have changed meanwhile.
+     */
+    private fun startField(info: EditorInfo, started: Boolean, restarting: Boolean, fresh: Boolean, correct: Boolean, caps: Int) {
         clipKnown = false
-        // the same field started again empty (a chat after its send button): the text went out
-        if (restarting && android.os.Build.VERSION.SDK_INT >= 30 &&
-            info.getInitialTextBeforeCursor(1, 0)?.isEmpty() == true && info.getInitialTextAfterCursor(1, 0)?.isEmpty() == true
-        ) textWent()
-        around.reset(info)
+        if (started) {
+            // the same field started again empty (a chat after its send button): the text went out
+            if (restarting && android.os.Build.VERSION.SDK_INT >= 30 &&
+                info.getInitialTextBeforeCursor(1, 0)?.isEmpty() == true && info.getInitialTextAfterCursor(1, 0)?.isEmpty() == true
+            ) textWent()
+            around.reset(info)
+        } else {
+            val ic = currentInputConnection
+            if (ic != null) around.reread(ic) else around.forget()
+        }
         if (fresh) { emojiSearch = null; stickyEmoji = null }
         autocorrect = correct
         capsFlags = caps
@@ -497,12 +514,14 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         }
     }
 
-    /** Keeps the keys above the gesture bar: real inset, never below a fixed minimum, plus the user's offset. */
+    /** The strip under the keys: the gesture bar's own height, never lower than its buttons need, plus the user's offset. */
     private fun applyBottomSpace() {
         val inset = window?.window?.decorView?.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
-        // the dock above the gesture bar (floating, the keys are away from it); the user's offset lifts both
-        val h = if (floating) (FLOAT_STRIP_DP * d).roundToInt()
-            else ((DOCK_TOP_DP + DockView.HEIGHT + 4) * d).roundToInt() + max(inset, (6 * d).roundToInt()) + (prefs.bottomOffsetDp * d).roundToInt()
+        // docked, the emoji and hide buttons stand in the gesture bar's strip and the keys right over it; the user's offset
+        // lifts both (floating, the keys are away from the gesture bar)
+        val lift = (prefs.bottomOffsetDp * d).roundToInt()
+        val h = if (floating) (FLOAT_STRIP_DP * d).roundToInt() else max(inset, (DockView.LOW_MIN * d).roundToInt()) + lift
+        if (!floating && spacer.lift != lift.toFloat()) { spacer.lift = lift.toFloat(); spacer.invalidate() }
         if (spacer.layoutParams.height != h) {
             spacer.layoutParams = spacer.layoutParams.apply { height = h }
             spacer.requestLayout()

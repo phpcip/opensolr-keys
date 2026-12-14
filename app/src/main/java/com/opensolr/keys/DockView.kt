@@ -12,7 +12,8 @@ import android.view.View
 
 /**
  * The dock under the keys: one band of discreet silver glass across the whole width, light falling on it from above and a
- * rim that catches it. The emoji button sits at its far left, the hide button at its far right. Held, the emoji button
+ * rim that catches it. The emoji button sits at its far left, the hide button at its far right; docked, the band is the
+ * strip over the gesture bar and the buttons stand in its corners, beside the gesture line. Held, the emoji button
  * raises a settings cog above itself: the finger slides onto it and lifts to open the keyboard's settings. A touched
  * button flips to ink, as in the Opensolr apps, and holds that a moment after the finger lifts.
  */
@@ -46,7 +47,12 @@ class DockView(
     private val arc = RectF()
 
     /** The band's distance from the view's top. */
-    var top = 4 * d
+    var bandTop = 4 * d
+    /** Docked: the room under the band (the user's offset off the bottom of the screen). */
+    var lift = 0f
+    /** Docked: the radius of the screen's bottom corners, which the buttons keep inside. */
+    var corner = 0f
+    private val docked = sideRoom == 0f
 
     /** 0 none, 1 emoji, 2 hide. */
     private var held = 0
@@ -85,7 +91,7 @@ class DockView(
         val cogBottom = band.top - COG_GAP * d
         cogBox.set(cell.left, cogBottom - COG_H * d, cell.right, cogBottom)
         logoBox.set(cell.left, cogBox.top - BUTTON_GAP * d - COG_H * d, cell.right, cogBox.top - BUTTON_GAP * d)
-        tube.set((cell.left - p).coerceAtLeast(0f), logoBox.top - p, cell.right + p, cell.bottom + p)
+        tube.set((cell.left - p).coerceAtLeast(0f), logoBox.top - p, cell.right + p, minOf(cell.bottom + p, height.toFloat()))
         // a finger already on one when it rises lights it at once
         cogView.lit = pick(fingerX, fingerY)
         getLocationInWindow(loc)
@@ -143,19 +149,46 @@ class DockView(
             cog.draw(c)
             // the held emoji button at the foot, where the finger is
             btn.set(cell.left - tube.left, cell.top - tube.top, cell.right - tube.left, cell.bottom - tube.top)
-            c.drawRoundRect(btn, CELL_RADIUS * d, CELL_RADIUS * d, press)
-            smiley(c, btn.centerX(), btn.centerY(), Color.WHITE)
+            c.drawRoundRect(btn, radiusOf(cell), radiusOf(cell), press)
+            smiley(c, btn.centerX(), btn.centerY(), Color.WHITE, iconOf(cell))
         }
     }
 
-    private fun layoutBand() { band.set(0f, top, width.toFloat(), if (sideRoom > 0f) height.toFloat() else top + HEIGHT * d) }
+    private fun layoutBand() { band.set(0f, bandTop, width.toFloat(), height - lift) }
 
-    /** The button [which] at its place on the band: emoji at the far left, hide at the far right. */
+    /**
+     * The button [which] at its place on the band: emoji at the far left, hide at the far right. Docked, as tall as the strip
+     * over the gesture bar lets it, and as far in as keeps its outer corner inside the screen's rounded one.
+     */
     private fun cellOf(which: Int, out: RectF) {
-        val w = BUTTON * d; val m = (MARGIN + sideRoom) * d
-        val t = band.top + 2 * d; val b = t + (HEIGHT - 4) * d
+        val w = BUTTON * d
+        val t: Float; val b: Float; val m: Float
+        if (docked) {
+            val room = band.height() - (LOW_TOP + LOW_BOTTOM) * d
+            val h = minOf((HEIGHT - 4) * d, room)
+            b = band.bottom - LOW_BOTTOM * d - (room - h) / 2
+            t = b - h
+            m = sideIn(h, height - b)
+        } else {
+            t = band.top + 2 * d; b = t + (HEIGHT - 4) * d; m = (MARGIN + sideRoom) * d
+        }
         if (which == EMOJI) out.set(m, t, m + w, b) else out.set(band.right - m - w, t, band.right - m, b)
     }
+
+    /** How far in from its side a button [h] tall, [gap] above the screen's bottom, keeps its corner inside the screen's. */
+    private fun sideIn(h: Float, gap: Float): Float {
+        val m = MARGIN * d
+        val r = minOf(CELL_RADIUS * d, h / 2)
+        // the button's corner circle inside the screen's corner circle, a little clear of its edge
+        val dy = corner - gap - r
+        val reach = corner - r - EDGE * d
+        if (dy <= 0f || reach <= 0f) return m
+        val dx = if (dy >= reach) 0f else kotlin.math.sqrt(reach * reach - dy * dy)
+        return maxOf(m, corner - r - dx)
+    }
+
+    private fun radiusOf(r: RectF) = minOf(CELL_RADIUS * d, r.height() / 2)
+    private fun iconOf(r: RectF) = minOf(ICON * d, r.height() * 0.8f)
 
     private val buttons = intArrayOf(EMOJI, HIDE)
 
@@ -165,15 +198,16 @@ class DockView(
         for (which in buttons) {
             cellOf(which, cell)
             val on = held == which
-            if (on) c.drawRoundRect(cell, CELL_RADIUS * d, CELL_RADIUS * d, press)
-            else buttonGlass.round(c, cell, CELL_RADIUS * d, false)
+            val r = radiusOf(cell)
+            if (on) c.drawRoundRect(cell, r, r, press)
+            else buttonGlass.round(c, cell, r, false)
             val ink = if (on) Color.WHITE else INK
-            if (which == EMOJI) smiley(c, cell.centerX(), cell.centerY(), ink) else chevron(c, cell.centerX(), cell.centerY(), ink)
+            if (which == EMOJI) smiley(c, cell.centerX(), cell.centerY(), ink, iconOf(cell)) else chevron(c, cell.centerX(), cell.centerY(), ink, iconOf(cell))
         }
     }
 
-    private fun smiley(c: Canvas, cx: Float, cy: Float, ink: Int) {
-        val rad = ICON * d * 0.45f
+    private fun smiley(c: Canvas, cx: Float, cy: Float, ink: Int, size: Float) {
+        val rad = size * 0.45f
         stroke.color = ink; stroke.strokeWidth = 1.7f * d
         c.drawCircle(cx, cy, rad, stroke)
         arc.set(cx - rad * 0.6f, cy - rad * 0.45f, cx + rad * 0.6f, cy + rad * 0.6f)
@@ -183,8 +217,8 @@ class DockView(
         c.drawCircle(cx + rad * 0.38f, cy - rad * 0.25f, rad * 0.13f, dot)
     }
 
-    private fun chevron(c: Canvas, cx: Float, cy: Float, ink: Int) {
-        val k = ICON * d * 0.32f
+    private fun chevron(c: Canvas, cx: Float, cy: Float, ink: Int, size: Float) {
+        val k = size * 0.32f
         stroke.color = ink; stroke.strokeWidth = 2f * d
         path.reset(); path.moveTo(cx - k, cy - k * 0.4f); path.lineTo(cx, cy + k * 0.5f); path.lineTo(cx + k, cy - k * 0.4f)
         c.drawPath(path, stroke)
@@ -238,6 +272,12 @@ class DockView(
     companion object {
         /** The band's height in dp. */
         const val HEIGHT = 36f
+        /** Docked: the strip over the gesture bar is never lower than this, in dp; the buttons keep these gaps over and under them. */
+        const val LOW_MIN = 36f
+        private const val LOW_TOP = 1f
+        private const val LOW_BOTTOM = 3f
+        /** How clear of the screen's rounded corner a docked button keeps, in dp. */
+        private const val EDGE = 2f
         private const val EMOJI = 1
         private const val HIDE = 2
         /** Each button's width, and its distance from its side of the screen, in dp. */

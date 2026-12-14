@@ -130,6 +130,22 @@ class Around {
     /** The app did something the keyboard cannot follow (an editor action, a pasted code): read the text again next time. */
     fun forget() { known = false; waiting.clear() }
 
+    /**
+     * The keys shown again on the same field: the text and the selection are read from the app as they are now (the field's
+     * opening describes it as it was then); where the app cannot say, they are read again when next needed.
+     */
+    fun reread(ic: InputConnection) {
+        forget()
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val s = ic.getSurroundingText(BEFORE, AFTER, 0) ?: return
+        val t = s.text
+        val a = s.selectionStart
+        val b = s.selectionEnd
+        if (a < 0 || b < a || b > t.length) return
+        set(t.subSequence(0, a), t.subSequence(b, t.length))
+        if (s.offset >= 0) { start = s.offset + a; end = s.offset + b }
+    }
+
     private companion object {
         /** How much text is copied on each side. */
         const val BEFORE = 256
