@@ -17,7 +17,7 @@
     <string name="s_try_hint">Écrire ici</string>
     <string name="s_return">retour</string>
     <string name="s_learned">Mots gardés tels quels</string>
-    <string name="s_learned_hint">Mots dont tu as refusé la correction. Retire-en un pour qu’il soit à nouveau corrigé.</string>
+    <string name="s_learned_hint">Tes propres mots : ajoutés avec + dans la barre, gardés quand tu as refusé une correction, ou envoyés tels que tu les as écrits. Ils sont proposés pendant la saisie. Retire-en un pour qu’il soit à nouveau corrigé.</string>
     <string name="s_learned_empty">Aucun pour l’instant</string>
     <string name="s_emoji_search">Chercher un emoji</string>
     <string name="s_paste">Coller</string>

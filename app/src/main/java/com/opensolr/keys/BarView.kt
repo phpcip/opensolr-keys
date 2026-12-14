@@ -23,7 +23,7 @@ import kotlin.math.min
  * empty bar goes to the keys through [forward].
  */
 class BarView(ctx: Context, private val keyColor: Int, private val pressColor: Int, private val ink: Int, private val glass: Glass) : View(ctx) {
-    enum class Kind { WORD, EMOJI, FIX, CLIP, SEARCH, CLOSE }
+    enum class Kind { WORD, EMOJI, FIX, CLIP, SEARCH, CLOSE, ADD, ADDED }
 
     /** One chip: [tap] for the chip, [close] for its × part (the correction and the clipboard have one). */
     class Item(val kind: Kind, val label: String, val tap: () -> Unit, val close: (() -> Unit)? = null)
@@ -55,6 +55,8 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     private val clipPaint = paint(15f)
     private val fixPaint = paint(17f, true, Color.WHITE)
     private val fixClosePaint = paint(20f, true, Color.WHITE)
+    /** The mark before a word the dictionary does not know: + adds it, ✓ once it is added. */
+    private val markPaint = paint(19f, true, ADD_BLUE)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rect = RectF()
@@ -111,6 +113,10 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
         for (it in items) {
             if (it.kind == Kind.CLIP) { clipItem = it; continue }
             when (it.kind) {
+                Kind.ADD, Kind.ADDED -> {
+                    val cw = 10 * d + markPaint.measureText(markOf(it.kind)) + 5 * d + wordPaint.measureText(it.label) + 10 * d
+                    out.add(Laid(it, x, cw, it.label, -1f)); x += cw + gap
+                }
                 Kind.FIX -> {
                     val tw = 12 * d + fixPaint.measureText(it.label) + 8 * d
                     val cw = 8 * d + fixClosePaint.measureText("×") + 12 * d
@@ -174,6 +180,16 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
                     val xw = closePaint.measureText("×")
                     text(c, "×", l.closeAt + 17 * d - xw / 2, top, closePaint)
                 }
+                Kind.ADD, Kind.ADDED -> {
+                    rect.set(l.x, top, l.x + l.w, top + chipH)
+                    fill.color = if (pressed && l.item.kind == Kind.ADD) pressColor else keyColor
+                    c.drawRoundRect(rect, radius, radius, fill)
+                    line.color = ADD_BLUE; line.strokeWidth = 1.5f * d
+                    rect.inset(0.75f * d, 0.75f * d); c.drawRoundRect(rect, radius, radius, line)
+                    val mark = markOf(l.item.kind)
+                    text(c, mark, l.x + 10 * d, top, markPaint)
+                    text(c, l.text, l.x + 10 * d + markPaint.measureText(mark) + 5 * d, top, wordPaint)
+                }
                 else -> {
                     rect.set(l.x, top, l.x + l.w, top + chipH)
                     fill.color = if (pressed) pressColor else keyColor
@@ -184,6 +200,8 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
         }
         c.restore()
     }
+
+    private fun markOf(k: Kind) = if (k == Kind.ADD) "+" else "✓"
 
     private fun text(c: Canvas, s: String, x: Float, top: Float, p: Paint) {
         val fm = p.fontMetrics
@@ -267,5 +285,6 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
         const val BAND_INSET = 2f
         val FIX_RED = Color.parseColor("#FF1F1F")
         val FIX_RED_EDGE = Color.parseColor("#B30000")
+        val ADD_BLUE = Color.parseColor("#007AFF")
     }
 }

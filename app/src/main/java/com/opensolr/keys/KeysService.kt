@@ -80,6 +80,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private var stickyEmoji: List<String>? = null
     /** The word just picked from the bar: the space after it is written when the next word starts, so punctuation sits right against it. */
     private var phantom: String? = null
+    /** The word just added to the dictionary from the bar: shown there as added until the text moves on. */
+    private var justAdded: String? = null
     private var shownSearch: String? = null
     /** The clipboard text taken off the bar with its × (kept as a hash, across restarts): back when something new is copied. */
     private var dismissedClip: String?
@@ -961,6 +963,10 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         var fix: String? = null
         var fixApply: () -> Unit = {}
         var fixDismiss: () -> Unit = {}
+        /** The word being typed, which no dictionary knows: a tap adds it to the user's words. */
+        var add: Pair<String, () -> Unit>? = null
+        /** The word just added, shown as added. */
+        var added: String? = null
         val words = ArrayList<Pair<String, () -> Unit>>(WORD_CHIPS)
         val emojis = ArrayList<Pair<String, () -> Unit>>()
         /** Back to the start of the row (a row that only changed keeps where the finger left it). */
@@ -973,7 +979,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
     /** Puts [p] on the bar: the list is made here, the keys' thread only draws it. */
     private fun showBar(p: Plan) {
-        val empty = p.search == null && p.fix == null && p.words.isEmpty() && p.emojis.isEmpty()
+        val empty = p.search == null && p.fix == null && p.add == null && p.added == null && p.words.isEmpty() && p.emojis.isEmpty()
         val clip = clipNow()
         val items = ArrayList<BarView.Item>()
         if (empty) {
@@ -982,6 +988,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         } else {
             p.search?.let { items.add(BarView.Item(BarView.Kind.SEARCH, it, p.searchTap)) }
             if (p.searchClose) items.add(BarView.Item(BarView.Kind.CLOSE, "×", { emojiSearch = null; updateShift(); updateBar() }))
+            p.add?.let { (w, a) -> items.add(BarView.Item(BarView.Kind.ADD, w, a)) }
+            p.added?.let { items.add(BarView.Item(BarView.Kind.ADDED, it, {})) }
             p.fix?.let { items.add(BarView.Item(BarView.Kind.FIX, it, p.fixApply, p.fixDismiss)) }
             for ((w, a) in p.words) items.add(BarView.Item(BarView.Kind.WORD, w, a))
             for ((e, a) in p.emojis) items.add(BarView.Item(BarView.Kind.EMOJI, e, a))
@@ -1084,6 +1092,11 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         }
         stickyEmoji = null
         if (whole != rejectedWord) rejectedWord = null
+        // the word just added from the bar: shown as added while the cursor is still at its end
+        if (justAdded != null) {
+            if (whole == justAdded && after.isEmpty()) { offerLetters(seq, null); p.added = whole; p.home = false; return p }
+            justAdded = null
+        }
         // the word just picked from the bar is done: nothing more to offer for it
         val done = phantom
         if (done != null) {
@@ -1103,9 +1116,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             // the user's own words first, then the dictionary's
             val more = if (words && ended) (Learned.complete(word, WORD_CHIPS) + Dictionary.complete(prev, word, WORD_CHIPS)).distinctBy { it.lowercase() } else emptyList()
             val emojis = if (ended) Emoji.suggest(word) else emptyList()
+            // a word no dictionary knows and nothing can complete: offered to be added to the user's words
+            val lw = whole.lowercase()
+            val addable = words && ended && whole.length >= 2 && more.isEmpty() && lw !in prefs.learned && !Dictionary.knows(lw)
             work.post {
                 if (gen != barGen) return@post
                 val r = Plan()
+                if (addable) r.add = whole to { addWord(word) }
                 if (fixed != null) {
                     r.fix = fixed
                     r.fixApply = { pickWordIf(word, after, fixed) }
@@ -1123,6 +1140,16 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             }
         }
         return null
+    }
+
+    /** The word at the cursor added to the user's words from the bar, while the text is still the one it was offered for. */
+    private fun addWord(word: String) {
+        if (!stillAt(word, "")) { updateBar(); return }
+        prefs.learn(word)
+        unknown.remove(word.lowercase())
+        rejectedWord = word
+        justAdded = word
+        updateBar()
     }
 
     /** Whether the cursor still sits in [word] (then [after]) as when the bar was made for it. */

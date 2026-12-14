@@ -17,7 +17,7 @@
     <string name="s_try_hint">Escribe aquí</string>
     <string name="s_return">intro</string>
     <string name="s_learned">Palabras guardadas tal cual</string>
-    <string name="s_learned_hint">Palabras cuya corrección rechazaste. Quita una para que vuelva a corregirse.</string>
+    <string name="s_learned_hint">Tus propias palabras: añadidas con + en la barra, guardadas al rechazar una corrección o enviadas tal como las escribiste. Se sugieren mientras escribes. Quita una para que vuelva a corregirse.</string>
     <string name="s_learned_empty">Ninguna todavía</string>
     <string name="s_emoji_search">Buscar emoji</string>
     <string name="s_paste">Pegar</string>
