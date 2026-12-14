@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 
@@ -38,6 +39,32 @@ class Glass(private val d: Float, private val fill: Int, private val pressFill: 
         rim.shader = rimShade
         r.set(box); r.inset(rim.strokeWidth / 2, rim.strokeWidth / 2)
         c.drawRoundRect(r, radius, radius, rim)
+    }
+
+    private val shape = Path()
+    private val edgeLine = Path()
+
+    /** Glass rounded at its top corners only and open at the bottom, its rim along the top and the sides: it runs on into what is under it. */
+    fun roundTop(c: Canvas, box: RectF, radius: Float, pressed: Boolean) {
+        shade(box.top, box.bottom)
+        shape.reset()
+        shape.addRoundRect(box, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), Path.Direction.CW)
+        paint.shader = null; paint.color = if (pressed) pressFill else fill
+        c.drawPath(shape, paint)
+        paint.shader = sheen
+        c.drawPath(shape, paint)
+        val h = rim.strokeWidth / 2
+        r.set(box); r.inset(h, h)
+        val k = (radius - h).coerceIn(0f, minOf(r.width(), r.height()) / 2)
+        edgeLine.reset()
+        edgeLine.moveTo(r.left, box.bottom)
+        edgeLine.lineTo(r.left, r.top + k)
+        edgeLine.arcTo(r.left, r.top, r.left + 2 * k, r.top + 2 * k, 180f, 90f, false)
+        edgeLine.lineTo(r.right - k, r.top)
+        edgeLine.arcTo(r.right - 2 * k, r.top, r.right, r.top + 2 * k, 270f, 90f, false)
+        edgeLine.lineTo(r.right, box.bottom)
+        rim.shader = rimShade
+        c.drawPath(edgeLine, rim)
     }
 
     /** A disc of glass. */

@@ -149,11 +149,13 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     override fun onDraw(c: Canvas) {
         // the band stays where it is while the row scrolls: drawn at the scroll offset, the chips clipped to it
         val inset = BAND_INSET * d
-        // the band sits right on the keys' top row
+        // the band sits right on the keys' top row and runs on into it: rounded at the top only, concentric with the keyboard's corners
         band.set(scrollX + inset, inset, scrollX + width - inset, height.toFloat())
-        glass.round(c, band, band.height() / 2, false)
+        val radius = (height - 2 * inset) / 2
+        glass.roundTop(c, band, radius, false)
         if (quiet) return
-        bandClip.reset(); bandClip.addRoundRect(band, band.height() / 2, band.height() / 2, android.graphics.Path.Direction.CW)
+        bandClip.reset()
+        bandClip.addRoundRect(band, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), android.graphics.Path.Direction.CW)
         c.save(); c.clipPath(bandClip)
         val top = (band.top + band.bottom - chipH) / 2
         for (l in laid) {
