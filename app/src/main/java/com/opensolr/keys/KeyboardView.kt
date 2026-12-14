@@ -87,7 +87,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
     // the keyboard keeps the iOS 27 height; the keys fill it, square, with the same thin gap between them and around them
     private val gap = 3 * d
     private val side = gap
-    private val topPad = gap
+    // the top row right under the bar
+    private val topPad = 0f
     private val bottomPad = gap
     private var rowGap = 0f
     private var unit = 0f
