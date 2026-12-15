@@ -1,0 +1,1 @@
+A large number pad with equal square keys for PINs, numbers and phone numbers, with ABC for the letters. Keys with more behind a long press are marked. The emoji and hide buttons work on tablets and with button navigation. Runs on Android 8 to 10.
