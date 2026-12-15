@@ -51,7 +51,7 @@ class SettingsActivity : Activity() {
         findViewById<TextView>(R.id.version).text = getString(R.string.s_version, BuildConfig.VERSION_NAME)
         findViewById<android.view.View>(R.id.btn_update).setOnClickListener { Updates.open(this) }
         findViewById<android.view.View>(R.id.btn_defaults).setOnClickListener { v ->
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            Motor.feel(v, android.view.HapticFeedbackConstants.CONFIRM)
             prefs.restoreDefaults()
             // in place: a recreate() would hide the keyboard and give the controls back their old state
             bindValues()
@@ -156,7 +156,7 @@ class SettingsActivity : Activity() {
             }
             show(key in open || (key == "setup" && !on))
             h.setOnClickListener { v ->
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                Motor.feel(v, android.view.HapticFeedbackConstants.CLOCK_TICK)
                 val now = b.visibility != android.view.View.VISIBLE
                 show(now)
                 prefs.settingsOpen = if (now) prefs.settingsOpen + key else prefs.settingsOpen - key
@@ -242,7 +242,7 @@ class SettingsActivity : Activity() {
             override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 // a tick at every step, so the slider is felt as well as seen; the strength slider gives the key tap itself instead
-                if (tick) sb.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                if (tick) Motor.feel(sb, android.view.HapticFeedbackConstants.CLOCK_TICK)
                 onChange(p)
                 l.text = label()
             }

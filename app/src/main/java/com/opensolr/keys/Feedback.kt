@@ -11,6 +11,8 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 
+private val PLAIN_MS = longArrayOf(25, 32, 42, 55)
+
 /** Key click sound (the system's own key tone) and the key tap felt under the finger, both with user-set strength. */
 class Feedback(private val ctx: Context, private val prefs: Prefs) {
     /** The view on screen (the keys, or the strength slider): the system plays its own tick through it. */
@@ -68,6 +70,8 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
             v.vibrate(VibrationEffect.startComposition().addPrimitive(primitive, if (level % 2 == 0) 0.45f else 1f).compose())
             return
         }
+        // a plain motor (most tablets) knows none of those effects and drops the lightest without a sign: a short run of it instead
+        if (Motor.plain(ctx)) { Motor.run(ctx, PLAIN_MS[level.coerceIn(0, 3)]); return }
         if (level == 0 && view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) == true) return
         if (Build.VERSION.SDK_INT >= 29) {
             v.vibrate(VibrationEffect.createPredefined(when (level) {
