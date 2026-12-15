@@ -54,4 +54,7 @@
     <string name="sec_sound">Ton und Vibration</string>
     <string name="sec_codes">Anmeldecodes</string>
     <string name="sec_backup">Sicherung und Zurücksetzen</string>
+    <string name="no_browser">Kein Browser aktiv: bitte einen aktivieren oder installieren.</string>
+    <string name="no_files_app">Keine Dateien-App aktiv: bitte unter Einstellungen &gt; Apps aktivieren.</string>
+    <string name="no_app">Keine App auf diesem Gerät kann das öffnen.</string>
 </resources>

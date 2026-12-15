@@ -54,4 +54,7 @@
     <string name="sec_sound">Sound and vibration</string>
     <string name="sec_codes">Login codes</string>
     <string name="sec_backup">Backup and reset</string>
+    <string name="no_browser">No browser is turned on: enable or install one, then try again.</string>
+    <string name="no_files_app">No files app is turned on: enable Files in Settings &gt; Apps.</string>
+    <string name="no_app">No app on this device can open it.</string>
 </resources>

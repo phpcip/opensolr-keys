@@ -25,10 +25,10 @@ object Updates {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 return
             } catch (_: Exception) {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                Outside.web(ctx, "https://play.google.com/store/apps/details?id=" + ctx.packageName)
                 return
             }
         }
-        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        Outside.web(ctx, RELEASES)
     }
 }

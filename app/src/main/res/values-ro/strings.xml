@@ -54,4 +54,7 @@
     <string name="sec_sound">Sunet și vibrație</string>
     <string name="sec_codes">Coduri de autentificare</string>
     <string name="sec_backup">Backup și resetare</string>
+    <string name="no_browser">Niciun browser activ: activează sau instalează unul și încearcă din nou.</string>
+    <string name="no_files_app">Nicio aplicație de fișiere activă: activeaz-o din Setări &gt; Aplicații.</string>
+    <string name="no_app">Nicio aplicație de pe acest dispozitiv nu îl poate deschide.</string>
 </resources>

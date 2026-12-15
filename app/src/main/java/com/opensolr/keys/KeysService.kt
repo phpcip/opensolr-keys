@@ -308,10 +308,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         },
         onOpensolr = {
             feedback.key(Feedback.Kind.STANDARD)
-            runCatching {
-                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://opensolr.com"))
-                    .addCategory(android.content.Intent.CATEGORY_BROWSABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+            Outside.web(this, "https://opensolr.com")
         },
         onHide = { requestHideSelf(0) },
         onDown = { feedback.key(Feedback.Kind.STANDARD) },

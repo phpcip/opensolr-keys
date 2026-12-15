@@ -54,4 +54,7 @@
     <string name="sec_sound">サウンドと振動</string>
     <string name="sec_codes">ログインコード</string>
     <string name="sec_backup">バックアップとリセット</string>
+    <string name="no_browser">有効なブラウザがありません。有効にするか、インストールしてください。</string>
+    <string name="no_files_app">有効なファイルアプリがありません。「設定」の「アプリ」で有効にしてください。</string>
+    <string name="no_app">この端末には開けるアプリがありません。</string>
 </resources>

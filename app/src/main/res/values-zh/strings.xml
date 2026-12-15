@@ -54,4 +54,7 @@
     <string name="sec_sound">声音和振动</string>
     <string name="sec_codes">登录验证码</string>
     <string name="sec_backup">备份和重置</string>
+    <string name="no_browser">没有可用的浏览器，请启用或安装一个。</string>
+    <string name="no_files_app">没有可用的文件应用，请在“设置”的“应用”中启用。</string>
+    <string name="no_app">此设备上没有可以打开它的应用。</string>
 </resources>

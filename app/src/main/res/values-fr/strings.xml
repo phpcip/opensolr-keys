@@ -54,4 +54,7 @@
     <string name="sec_sound">Son et vibration</string>
     <string name="sec_codes">Codes de connexion</string>
     <string name="sec_backup">Sauvegarde et réinitialisation</string>
+    <string name="no_browser">Aucun navigateur actif : il faut en activer ou en installer un.</string>
+    <string name="no_files_app">Aucune app de fichiers active : il faut l’activer dans Paramètres &gt; Applis.</string>
+    <string name="no_app">Aucune app de cet appareil ne peut l’ouvrir.</string>
 </resources>

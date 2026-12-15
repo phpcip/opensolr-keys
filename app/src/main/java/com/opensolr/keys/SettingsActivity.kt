@@ -46,7 +46,7 @@ class SettingsActivity : Activity() {
         bindSections()
 
         findViewById<android.view.View>(R.id.btn_enable).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            Outside.start(this, Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
         findViewById<TextView>(R.id.version).text = getString(R.string.s_version, BuildConfig.VERSION_NAME)
         findViewById<android.view.View>(R.id.btn_update).setOnClickListener { Updates.open(this) }
@@ -59,12 +59,12 @@ class SettingsActivity : Activity() {
         findViewById<android.view.View>(R.id.btn_export).setOnClickListener {
             val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                 .putExtra(Intent.EXTRA_TITLE, "opensolr-keys-settings.json")
-            startActivityForResult(i, REQ_EXPORT)
+            Outside.pick(this, i, REQ_EXPORT)
         }
         findViewById<android.view.View>(R.id.btn_import).setOnClickListener {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
-            startActivityForResult(i, REQ_IMPORT)
+            Outside.pick(this, i, REQ_IMPORT)
         }
         findViewById<android.view.View>(R.id.btn_learned).setOnClickListener {
             startActivity(Intent(this, WordsActivity::class.java))
@@ -103,7 +103,7 @@ class SettingsActivity : Activity() {
         findViewById<Switch>(R.id.codes).setOnCheckedChangeListener { sw, on ->
             if (binding) return@setOnCheckedChangeListener
             prefs.codes = on
-            if (on && !CodeListener.allowed(this)) runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            if (on && !CodeListener.allowed(this)) Outside.start(this, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         findViewById<Switch>(R.id.codes_fill).setOnCheckedChangeListener { _, on -> if (!binding) prefs.codesFill = on }
         bindValues()
