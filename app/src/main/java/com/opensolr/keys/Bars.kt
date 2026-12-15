@@ -50,6 +50,10 @@ object Bars {
         Rect(0, b.top, 0, b.bottom)
     } else Rect(0, i.systemWindowInsetTop, 0, i.systemWindowInsetBottom)
 
+    /** The room on each side of a page [w] pixels wide: none on a phone; on a tablet its column stands in the middle, never stretched from side to side. */
+    fun side(w: Int, density: Float): Int = ((w - PAGE_DP * density) / 2f).toInt().coerceAtLeast(0)
+    private const val PAGE_DP = 840
+
     fun keyboardUp(i: WindowInsets): Boolean =
         if (Build.VERSION.SDK_INT >= 30) i.getInsets(WindowInsets.Type.ime()).bottom > 0
         else i.systemWindowInsetBottom > i.stableInsetBottom

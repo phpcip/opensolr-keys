@@ -16,7 +16,8 @@ class WordsActivity : Activity() {
         val pad = (20 * resources.displayMetrics.density).toInt()
         root.setOnApplyWindowInsetsListener { v, insets ->
             val bars = Bars.page(insets)
-            v.setPadding(pad, pad + bars.top, pad, pad + bars.bottom)
+            val side = pad + Bars.side(resources.displayMetrics.widthPixels, resources.displayMetrics.density)
+            v.setPadding(side, pad + bars.top, side, pad + bars.bottom)
             insets
         }
         val box = findViewById<EditText>(R.id.words)

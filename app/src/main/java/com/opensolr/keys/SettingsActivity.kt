@@ -32,7 +32,8 @@ class SettingsActivity : Activity() {
         var imeShown = false
         scroll.setOnApplyWindowInsetsListener { v, insets ->
             val bars = Bars.page(insets)
-            v.setPadding(0, bars.top, 0, bars.bottom)
+            val side = Bars.side(resources.displayMetrics.widthPixels, resources.displayMetrics.density)
+            v.setPadding(side, bars.top, side, bars.bottom)
             // The field you type in is brought above the keyboard when the keyboard comes up; a keyboard that only
             // changes height (the size and offset sliders) leaves the page where it is
             val ime = Bars.keyboardUp(insets)
