@@ -48,7 +48,7 @@ class DockView(
 
     /** The band's distance from the view's top. */
     var bandTop = 4 * d
-    /** Docked: the room under the band (the user's offset off the bottom of the screen). */
+    /** Docked: the room under the band (the user's offset off the bottom of the screen, and a system bar with buttons). */
     var lift = 0f
     /** Docked: the radius of the screen's bottom corners, which the buttons keep inside. */
     var corner = 0f

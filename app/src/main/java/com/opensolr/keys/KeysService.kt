@@ -511,13 +511,18 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         }
     }
 
-    /** The strip under the keys: the gesture bar's own height, never lower than its buttons need, plus the user's offset. */
+    /**
+     * The strip under the keys: the gesture bar's own height, never lower than its buttons need, plus the user's offset.
+     * Over a system bar that takes the touches itself (three-button navigation, a tablet's taskbar) it stands above the bar.
+     */
     private fun applyBottomSpace() {
-        val inset = window?.window?.decorView?.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+        val insets = window?.window?.decorView?.rootWindowInsets
+        val inset = insets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+        val taken = insets?.getInsets(WindowInsets.Type.tappableElement())?.bottom ?: 0
         // docked, the emoji and hide buttons stand in the gesture bar's strip and the keys right over it; the user's offset
         // lifts both (floating, the keys are away from the gesture bar)
-        val lift = (prefs.bottomOffsetDp * d).roundToInt()
-        val h = if (floating) (FLOAT_STRIP_DP * d).roundToInt() else max(inset, (DockView.LOW_MIN * d).roundToInt()) + lift
+        val lift = (prefs.bottomOffsetDp * d).roundToInt() + taken
+        val h = if (floating) (FLOAT_STRIP_DP * d).roundToInt() else max(inset - taken, (DockView.LOW_MIN * d).roundToInt()) + lift
         if (!floating && spacer.lift != lift.toFloat()) { spacer.lift = lift.toFloat(); spacer.invalidate() }
         if (spacer.layoutParams.height != h) {
             spacer.layoutParams = spacer.layoutParams.apply { height = h }
