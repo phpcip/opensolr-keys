@@ -8,6 +8,11 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 
+/** The mark of a button that has more when it is held: three small dots, their right end at [right], centred on [y]. */
+fun moreDots(c: Canvas, right: Float, y: Float, d: Float, paint: Paint) {
+    for (i in 0..2) c.drawCircle(right - (1.1f + i * 3.6f) * d, y, 1.1f * d, paint)
+}
+
 /**
  * The look of the keyboard's own buttons (settings, Opensolr, emoji, hide), after the docks of the Opensolr apps: a soft
  * see-through fill, light falling on it from above, and a fine rim that catches that light at the top.

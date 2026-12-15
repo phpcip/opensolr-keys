@@ -202,7 +202,12 @@ class DockView(
             if (on) c.drawRoundRect(cell, r, r, press)
             else buttonGlass.round(c, cell, r, false)
             val ink = if (on) Color.WHITE else INK
-            if (which == EMOJI) smiley(c, cell.centerX(), cell.centerY(), ink, iconOf(cell)) else chevron(c, cell.centerX(), cell.centerY(), ink, iconOf(cell))
+            if (which == EMOJI) {
+                smiley(c, cell.centerX(), cell.centerY(), ink, iconOf(cell))
+                // held, it raises the settings
+                dot.color = ink
+                moreDots(c, cell.right - 7 * d, cell.bottom - 6 * d, d, dot)
+            } else chevron(c, cell.centerX(), cell.centerY(), ink, iconOf(cell))
         }
     }
 

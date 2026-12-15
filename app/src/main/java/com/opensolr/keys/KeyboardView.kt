@@ -364,6 +364,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     val hx = k.x + k.w - 5 * d - text.measureText(hint) / 2
                     if (tail) c.drawText(hint, hx, k.y + k.h * HINT_BOTTOM - text.ascent(), text)
                     else c.drawText(hint, hx, k.y + k.h * (1 - HINT_BOTTOM) - text.descent(), text)
+                } else if (!mode.pad && Accents.of(k.text, false) != null) {
+                    // a digit or a sign with more characters held on it
+                    fill.color = colorHint
+                    moreDots(c, k.x + k.w - 4 * d, k.y + k.h - 5 * d, d, fill)
                 }
             }
             KType.SPACE, KType.MODE, KType.ENTER -> {
