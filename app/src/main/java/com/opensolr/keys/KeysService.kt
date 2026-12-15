@@ -513,12 +513,15 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
     /**
      * The strip under the keys: the gesture bar's own height, never lower than its buttons need, plus the user's offset.
-     * Over a system bar that takes the touches itself (three-button navigation, a tablet's taskbar) it stands above the bar.
+     * Over a system bar that takes the touches itself (navigation with buttons, a tablet's taskbar) it stands above the bar;
+     * with gestures never: there the only buttons reported are the system's own in our window (its caption bar), hidden here.
      */
     private fun applyBottomSpace() {
         val insets = window?.window?.decorView?.rootWindowInsets
         val inset = insets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
-        val taken = insets?.getInsets(WindowInsets.Type.tappableElement())?.bottom ?: 0
+        val buttons = insets?.getInsets(WindowInsets.Type.tappableElement())?.bottom ?: 0
+        val own = insets?.getInsets(WindowInsets.Type.captionBar())?.bottom ?: 0
+        val taken = if (buttons > own) buttons else 0
         // docked, the emoji and hide buttons stand in the gesture bar's strip and the keys right over it; the user's offset
         // lifts both (floating, the keys are away from the gesture bar)
         val lift = (prefs.bottomOffsetDp * d).roundToInt() + taken

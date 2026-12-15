@@ -134,8 +134,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     fun keyboardHeight(): Int {
         val kh = baseKeyDp * d * sizePercent / 100f
-        val rowsH = rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()
-        return (IOS_TOP * d + rowsH + (rows.size - 1) * kh * rowGapShare() + IOS_BOTTOM * d).roundToInt()
+        // a number pad is as tall as the letters: its four rows make bigger keys, and the keyboard never jumps
+        val n = if (mode.pad) LETTER_ROWS else rows.size
+        val rowsH = if (mode.pad) n * kh else rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()
+        return (IOS_TOP * d + rowsH + (n - 1) * kh * ROW_GAP + IOS_BOTTOM * d).roundToInt()
     }
 
     /** The key height that fills the keyboard's height, all but the pads above and below and the gaps between rows. */
@@ -143,8 +145,6 @@ class KeyboardView(ctx: Context) : View(ctx) {
         val scales = rows.sumOf { r -> (r.firstOrNull()?.heightScale ?: 1f).toDouble() }.toFloat()
         return (keyboardHeight() - topPad - bottomPad - (rows.size - 1) * gap) / scales
     }
-
-    private fun rowGapShare() = if (mode.pad) PAD_ROW_GAP else ROW_GAP
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), keyboardHeight())
@@ -163,16 +163,20 @@ class KeyboardView(ctx: Context) : View(ctx) {
         if (split) { layoutSplit(w); return }
         unit = (w - 2 * side - 9 * gap) / 10f
         var y = topPad
+        if (mode.pad) {
+            // a number pad is a block of equal square keys in the middle, its columns straight
+            unit = min(keyH, (w - 2 * side - (PAD_COLUMNS - 1) * gap) / PAD_COLUMNS)
+            y += (keyH - unit) * rows.size / 2
+            keyH = unit
+        }
         val last = rows.size - 1
         for ((r, row) in rows.withIndex()) {
             val rh = keyH * (row.firstOrNull()?.heightScale ?: 1f)
             for (k in row) { k.y = y; k.h = rh }
             when {
                 mode.pad -> {
-                    val sum = row.sumOf { it.weight.toDouble() }.toFloat()
-                    val avail = w - 2 * side - (row.size - 1) * gap
-                    var x = side
-                    for (k in row) { k.x = x; k.w = avail * k.weight / sum; x += k.w + gap }
+                    var x = (w - PAD_COLUMNS * unit - (PAD_COLUMNS - 1) * gap) / 2
+                    for (k in row) { k.x = x; k.w = unit; x += unit + gap }
                 }
                 r == last -> {
                     var x = side
@@ -458,8 +462,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
             val dist = dx * dx + dy * dy
             if (dist < bestD) { bestD = dist; best = k }
         }
-        // split: a touch in the empty middle or the margins types nothing
-        if (split && bestD > unit * unit * 0.36f) return null
+        // split or a number pad: a touch in the empty middle or the margins types nothing
+        if ((split || mode.pad) && bestD > unit * unit * 0.36f) return null
         // return is typed only by a touch on its circle: the space around it, under delete, belongs to the other keys
         if (best != null && best.round && bestD > 0f) {
             best = null; bestD = Float.MAX_VALUE
@@ -594,8 +598,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun onLongPress() {
         val k = activeKey ?: return
-        // on the pads only the decimal point has an alternative: the comma
-        val alts = if (mode.pad) (if (k.text == ".") "," else return) else Accents.of(k.text, mode == Mode.LETTERS && shift != Shift.OFF) ?: return
+        val alts = if (mode.pad) Accents.ofPad(k.text, mode) ?: return else Accents.of(k.text, mode == Mode.LETTERS && shift != Shift.OFF) ?: return
         // only the alternatives: the key's own letter is what a plain tap already gives
         val chars = alts
         previewView.clear()
@@ -684,9 +687,12 @@ class KeyboardView(ctx: Context) : View(ctx) {
         /** The iOS 27 keyboard's pads above and below the keys (dp), which with its row gaps make the keyboard's height. */
         const val IOS_TOP = 7f
         const val IOS_BOTTOM = 4f
-        /** iOS 27, as shares of the key height: row gap 11 on 43 keys; on the number pad 6 on 48 keys. */
+        /** iOS 27, as a share of the key height: row gap 11 on 43 keys. */
         const val ROW_GAP = 11f / 43f
-        const val PAD_ROW_GAP = 6f / 48f
+        /** The letters' rows, whose height a number pad takes. */
+        const val LETTER_ROWS = 5
+        /** The number pads' columns. */
+        const val PAD_COLUMNS = 4
         /** The pads' return key keeps its own corner, in dp. */
         const val ENTER_RADIUS = 5f
         /** Touch noise: a contact this soon after another, this close to it (in key sizes), is the same touch. */
