@@ -31,13 +31,6 @@ object Accents {
     /** Which alternative starts selected: the comma on the period and comma keys, the first one elsewhere. */
     fun defaultIndex(ch: String, alts: String): Int = if (ch == "," || ch == ".") alts.indexOf(',').coerceAtLeast(0) else 0
 
-    /** What a number pad's key holds: the minus on the period (the comma on a date's), the plus on a phone number's 0. */
-    fun ofPad(ch: String, mode: Mode): String? = when {
-        ch == "." -> if (mode == Mode.DATETIME) "," else "-"
-        ch == "0" && mode == Mode.PHONE -> "+"
-        else -> null
-    }
-
     /** The small symbol drawn in the key's corner. */
     fun hint(ch: String): String? = if (ch.length == 1) symbols[ch[0]]?.toString() else null
 
@@ -82,9 +75,8 @@ object Layouts {
             listOf(Key(KType.MODE, "#+=", weight = SIDE_KEY)) + chars(".,?!'^`") + Key(KType.DELETE, weight = SIDE_KEY),
             bottom("ABC")
         )
-        // Pads: a phone's number pad, equal square keys in columns, delete over return at the right; the plus of a phone
-        // number is held on 0 and the minus of a signed number on the period, as on a phone
-        Mode.PIN, Mode.DIGITS, Mode.PHONE -> pad("", ".,")
+        // Pads: a full four by four of equal square keys, every character in sight, none held on another key
+        Mode.PIN, Mode.DIGITS, Mode.PHONE -> pad("-+", ".,")
         Mode.DATETIME -> pad("/:", "-.")
         Mode.SYMBOLS -> listOf(
             chars("[]{}#%^*+="),
@@ -95,10 +87,10 @@ object Layouts {
         )
     }
 
-    /** 1-9 with [side], if any, down the right, then [bottom] around 0 and return; delete over return. */
+    /** 1-9 with [side] down the right, then [bottom] around 0 and return; delete over return. */
     private fun pad(side: String, bottom: String) = listOf(
-        chars("123") + side.take(1).map { Key(KType.CHAR, it.toString(), special = true) },
-        chars("456") + side.drop(1).map { Key(KType.CHAR, it.toString(), special = true) },
+        chars("123") + Key(KType.CHAR, side[0].toString(), special = true),
+        chars("456") + Key(KType.CHAR, side[1].toString(), special = true),
         chars("789") + Key(KType.DELETE, special = true),
         listOf(Key(KType.CHAR, bottom[0].toString(), special = true), Key(KType.CHAR, "0"), Key(KType.CHAR, bottom[1].toString(), special = true), Key(KType.ENTER, "\n", "return"))
     )

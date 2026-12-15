@@ -598,7 +598,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun onLongPress() {
         val k = activeKey ?: return
-        val alts = if (mode.pad) Accents.ofPad(k.text, mode) ?: return else Accents.of(k.text, mode == Mode.LETTERS && shift != Shift.OFF) ?: return
+        if (mode.pad) return
+        val alts = Accents.of(k.text, mode == Mode.LETTERS && shift != Shift.OFF) ?: return
         // only the alternatives: the key's own letter is what a plain tap already gives
         val chars = alts
         previewView.clear()
