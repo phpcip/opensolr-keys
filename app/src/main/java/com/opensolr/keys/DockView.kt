@@ -13,7 +13,8 @@ import android.view.View
 /**
  * The dock under the keys: one band of discreet silver glass across the whole width, light falling on it from above and a
  * rim that catches it. The emoji button sits at its far left, the hide button at its far right; docked, the band is the
- * strip over the gesture bar and the buttons stand in its corners, beside the gesture line. Held, the emoji button
+ * strip over the gesture bar and the buttons stand in its corners, beside the gesture line. On a large screen a switch
+ * beside the hide button changes the keyboard's shape: whole, split in two halves, floating. Held, the emoji button
  * raises a settings cog above itself: the finger slides onto it and lifts to open the keyboard's settings. A touched
  * button flips to ink, as in the Opensolr apps, and holds that a moment after the finger lifts.
  */
@@ -32,7 +33,10 @@ class DockView(
      * Floating, in dp: the room the keyboard has grown by at each side, by which the buttons sit further in; the band then
      * reaches the bottom, and the resize line wraps the emoji button's bottom left corner.
      */
-    private val sideRoom: Float = 0f
+    private val sideRoom: Float = 0f,
+    /** A large screen: the keyboard's shape now, and another one chosen on the switch; null where it has only one. */
+    private val shape: Shape? = null,
+    private val onShape: (Shape) -> Unit = {}
 ) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val glass = Glass.silver(d)
@@ -54,7 +58,7 @@ class DockView(
     var corner = 0f
     private val docked = sideRoom == 0f
 
-    /** 0 none, 1 emoji, 2 hide. */
+    /** 0 none, 1 emoji, 2 hide, from [SHAPES] on the switch's shapes in their order. */
     private var held = 0
     private var heldUntil = 0L
     private var handed = false
@@ -157,7 +161,7 @@ class DockView(
     private fun layoutBand() { band.set(0f, bandTop, width.toFloat(), height - lift) }
 
     /**
-     * The button [which] at its place on the band: emoji at the far left, hide at the far right. Docked, as tall as the strip
+     * The button [which] at its place on the band: emoji at the far left, hide at the far right, the switch beside it. Docked, as tall as the strip
      * over the gesture bar lets it, and as far in as keeps its outer corner inside the screen's rounded one.
      */
     private fun cellOf(which: Int, out: RectF) {
@@ -172,7 +176,12 @@ class DockView(
         } else {
             t = band.top + 2 * d; b = t + (HEIGHT - 4) * d; m = (MARGIN + sideRoom) * d
         }
-        if (which == EMOJI) out.set(m, t, m + w, b) else out.set(band.right - m - w, t, band.right - m, b)
+        when (which) {
+            EMOJI -> out.set(m, t, m + w, b)
+            HIDE -> out.set(band.right - m - w, t, band.right - m, b)
+            // the switch: its shapes side by side, ending a little before the hide button
+            else -> (band.right - m - w - SWITCH_GAP * d - (Shape.entries.size - (which - SHAPES)) * SEGMENT * d).let { out.set(it, t, it + SEGMENT * d, b) }
+        }
     }
 
     /** How far in from its side a button [h] tall, [gap] above the screen's bottom, keeps its corner inside the screen's. */
@@ -191,6 +200,9 @@ class DockView(
     private fun iconOf(r: RectF) = minOf(ICON * d, r.height() * 0.8f)
 
     private val buttons = intArrayOf(EMOJI, HIDE)
+    private val shapes = if (shape == null) IntArray(0) else IntArray(Shape.entries.size) { SHAPES + it }
+    private val chosen = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CHOSEN }
+    private val group = RectF()
 
     override fun onDraw(c: Canvas) {
         layoutBand()
@@ -207,7 +219,25 @@ class DockView(
                 // held, it raises the settings
                 dot.color = ink
                 moreDots(c, cell.right - 7 * d, cell.bottom - 6 * d, d, dot)
-            } else chevron(c, cell.centerX(), cell.centerY(), ink, iconOf(cell))
+            } else if (which == HIDE) chevron(c, cell.centerX(), cell.centerY(), ink, iconOf(cell))
+        }
+        if (shape != null) {
+            cellOf(shapes.first(), cell); group.set(cell)
+            cellOf(shapes.last(), cell); group.union(cell)
+            buttonGlass.round(c, group, radiusOf(cell), false)
+            for ((i, which) in shapes.withIndex()) {
+                cellOf(which, cell)
+                val on = held == which
+                if (on) c.drawRoundRect(cell, radiusOf(cell), radiusOf(cell), press)
+                else if (Shape.entries[i] == shape) {
+                    // the shape it has now: a darker seat inside the switch
+                    val g = 2 * d
+                    cell.inset(g, g)
+                    c.drawRoundRect(cell, radiusOf(cell) - g, radiusOf(cell) - g, chosen)
+                    cell.inset(-g, -g)
+                }
+                shapeIcon(c, Shape.entries[i], cell.centerX(), cell.centerY(), if (on) Color.WHITE else INK, iconOf(cell))
+            }
         }
     }
 
@@ -229,6 +259,22 @@ class DockView(
         c.drawPath(path, stroke)
     }
 
+    /** A screen with the keyboard where [which] shape puts it: across the bottom, in two halves there, small in the middle. */
+    private fun shapeIcon(c: Canvas, which: Shape, cx: Float, cy: Float, ink: Int, size: Float) {
+        stroke.color = ink; stroke.strokeWidth = 1.6f * d
+        dot.color = ink
+        val w = size * 0.52f; val h = size * 0.4f
+        arc.set(cx - w, cy - h, cx + w, cy + h)
+        c.drawRoundRect(arc, 2.5f * d, 2.5f * d, stroke)
+        val gap = 2.2f * d; val keys = h * 0.8f
+        fun block(l: Float, r: Float, bottom: Float) { arc.set(l, bottom - keys, r, bottom); c.drawRoundRect(arc, d, d, dot) }
+        when (which) {
+            Shape.NORMAL -> block(cx - w + gap, cx + w - gap, cy + h - gap)
+            Shape.SPLIT -> { block(cx - w + gap, cx - w * 0.26f, cy + h - gap); block(cx + w * 0.26f, cx + w - gap, cy + h - gap) }
+            Shape.FLOATING -> block(cx - w * 0.42f, cx + w * 0.42f, cy + keys / 2)
+        }
+    }
+
     /** The button under the finger, with a little room around it; 0 for the rest of the band. */
     private fun at(x: Float, y: Float): Int {
         layoutBand()
@@ -236,6 +282,10 @@ class DockView(
         for (which in buttons) {
             cellOf(which, cell)
             if (x >= cell.left - 6 * d && x < cell.right + 6 * d) return which
+        }
+        for (which in shapes) {
+            cellOf(which, cell)
+            if (x >= cell.left && x < cell.right) return which
         }
         return 0
     }
@@ -266,7 +316,7 @@ class DockView(
                 when {
                     raised == COG -> onSettings()
                     raised == LOGO -> onOpensolr()
-                    !longDone && which != 0 && at(e.x, e.y) == which -> if (which == EMOJI) onEmoji() else onHide()
+                    !longDone && which != 0 && at(e.x, e.y) == which -> when (which) { EMOJI -> onEmoji(); HIDE -> onHide(); else -> onShape(Shape.entries[which - SHAPES]) }
                 }
             }
             MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); hideCog(); held = 0; invalidate() }
@@ -285,9 +335,13 @@ class DockView(
         private const val EDGE = 2f
         private const val EMOJI = 1
         private const val HIDE = 2
+        private const val SHAPES = 3
         /** Each button's width, and its distance from its side of the screen, in dp. */
         private const val BUTTON = 56f
         private const val MARGIN = 4f
+        /** The switch: each shape's width, and its distance from the hide button, so a finger on one never reaches the other. */
+        private const val SEGMENT = 46f
+        private const val SWITCH_GAP = 14f
         private const val ICON = 22f
         private const val CELL_RADIUS = 10f
         private const val HOLD_MS = 260L
@@ -304,5 +358,7 @@ class DockView(
         private val INK = Color.parseColor("#111111")
         private val BUTTON_FILL = Color.parseColor("#F9FAFC")
         private val BUTTON_RIM = Color.parseColor("#B3B9C2")
+        /** The switch's seat under the shape the keyboard has. */
+        private val CHOSEN = Color.parseColor("#C3C8D0")
     }
 }

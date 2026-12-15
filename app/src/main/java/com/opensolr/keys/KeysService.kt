@@ -24,8 +24,11 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         const val MAX_UNKNOWN = 500
         /** The suggestion bar's height in dp: only as tall as its chips. */
         const val BAR_DP = 32
-        /** The floating keyboard's key height in dp at 100% size. */
+        /** The floating keyboard's key height in dp at 100% size, at its smallest: on a phone, on a large screen. */
         const val FLOAT_KEY_DP = 30f
+        const val FLOAT_KEY_LARGE_DP = 36f
+        /** Screens at least this wide on their short side are large: a tablet, an unfolded phone. */
+        const val LARGE_DP = 600
         /** The keyboard's top corners; the settings and Opensolr buttons sit in them, their curves concentric. */
         const val TOP_CORNER_DP = 16f
         /** The floating keyboard's corners, all four. */
@@ -201,9 +204,15 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     // never the system's whole-screen text box: in landscape the keys float over the app, which stays in view
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    /** A phone in landscape: the keys float over the app in a smaller panel the finger can move (a large screen splits them instead). */
-    private fun floats(): Boolean = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
-        resources.configuration.smallestScreenWidthDp < 600
+    private fun landscape() = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    private fun large() = resources.configuration.smallestScreenWidthDp >= LARGE_DP
+    /**
+     * A phone in landscape: the keys float over the app in a smaller panel the finger can move. A large screen has them in
+     * the shape chosen on the dock's switch, its own in landscape and in portrait: whole, split in two halves, floating.
+     */
+    private fun floats(): Boolean = if (large()) prefs.shape(landscape()) == Shape.FLOATING else landscape()
+    private fun place(): Prefs.Float = if (large()) prefs.largeFloat(landscape()) else prefs.phoneFloat
+    private fun floatKeyDp(): Float = if (large()) FLOAT_KEY_LARGE_DP else FLOAT_KEY_DP
     private var floating = false
     private var host: FloatHost? = null
 
@@ -211,6 +220,19 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     override fun onConfigureWindow(win: android.view.Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
         super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
         if (floats()) win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    /** Another [shape] chosen on a large screen: the keyboard is built anew in it, on the same field. */
+    private fun changeShape(shape: Shape) {
+        val info = currentInputEditorInfo ?: return
+        if (shape == prefs.shape(landscape())) return
+        prefs.keepShape(landscape(), shape)
+        kb.dismissPopups()
+        hideEmoji()
+        work.post { if (emojiSearch != null) endEmojiSearch() }
+        window?.window?.let { onConfigureWindow(it, false, false) }
+        setInputView(onCreateInputView())
+        onStartInputView(info, true)
     }
 
     override fun onComputeInsets(outInsets: InputMethodService.Insets) {
@@ -230,8 +252,12 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         work.post { work.removeCallbacks(barNow); barQueued = false }
         barGen++
         floating = floats()
-        floatScale = prefs.floatScale / 1000f
-        kb = KeyboardView(this).apply { listener = this@KeysService; sizePercent = prefs.sizePercent; baseKeyDp = if (floating) FLOAT_KEY_DP * floatScale else 48f }
+        floatScale = place().scale / 1000f
+        kb = KeyboardView(this).apply {
+            listener = this@KeysService; sizePercent = prefs.sizePercent
+            halves = large() && prefs.shape(landscape()) == Shape.SPLIT
+            baseKeyDp = if (floating) floatKeyDp() * floatScale else 48f
+        }
         feedback.view = kb
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         glass = Glass.silver(d)
@@ -300,7 +326,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (next == floatScale) return
         floatScale = next
         h.scale = next
-        kb.baseKeyDp = FLOAT_KEY_DP * next
+        kb.baseKeyDp = floatKeyDp() * next
         h.holdCorner(corner)
     }
 
@@ -319,7 +345,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         onDown = { feedback.key(Feedback.Kind.STANDARD) },
         longPressMs = { prefs.longPressMs.toLong() },
         forward = { v, e -> forwardToKeys(v, e) },
-        sideRoom = sideRoom
+        sideRoom = sideRoom,
+        shape = if (large()) prefs.shape(landscape()) else null,
+        onShape = { changeShape(it) }
     ).apply { bandTop = if (sideRoom > 0f) DOCK_TOP_DP * d else 0f; corner = screenCorner() }
 
     /** The radius of the screen's bottom corners, as the phone reports it (0 where it does not). */
@@ -334,7 +362,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
      * under the keys as in portrait; the app shows all around it.
      */
     private fun floatingView(): View {
-        val h = FloatHost(this, root, prefs)
+        val h = FloatHost(this, root, place(), if (large()) { _ -> FloatHost.LARGE_DP * d } else { w -> w * FloatHost.PHONE_SHARE })
         h.scale = floatScale
         // a discreet rounded line in the bottom left corner, along the panel's own curve, like the grip: pulled, it resizes
         h.radius = FLOAT_CORNER_DP * d

@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.res.Resources
 
 /** All user settings. Nothing here ever leaves the phone. */
+/** How the keyboard stands on a large screen: across the whole bottom, split in two halves there, or floating over the app. */
+enum class Shape { NORMAL, SPLIT, FLOATING }
+
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("keys", Context.MODE_PRIVATE)
     private val uses = ctx.getSharedPreferences(Learned.FILE, Context.MODE_PRIVATE)
@@ -82,17 +85,32 @@ class Prefs(ctx: Context) {
             .remove("sound").remove("volume").remove("langs").remove("codes").remove("codes_fill").apply()
     }
 
-    /** Where the floating keyboard of landscape sits, in per mille of the room it can move in (across, down). */
-    var floatX: Int
-        get() = sp.getInt("float_x", 500)
-        set(v) = sp.edit().putInt("float_x", v).apply()
-    var floatY: Int
-        get() = sp.getInt("float_y", 1000)
-        set(v) = sp.edit().putInt("float_y", v).apply()
-    /** How much bigger than its smallest the floating keyboard was made, per mille (1000 = the smallest). */
-    var floatScale: Int
-        get() = sp.getInt("float_scale", 1000).coerceAtLeast(1000)
-        set(v) = sp.edit().putInt("float_scale", v).apply()
+    /** The floating keyboard, each kind ([name] tells them apart) with its own place and size. */
+    inner class Float(private val name: String, private val usualScale: Int) {
+        /** Where it sits, in per mille of the room it can move in (across, down). */
+        var x: Int
+            get() = sp.getInt("float_x$name", 500)
+            set(v) = sp.edit().putInt("float_x$name", v).apply()
+        var y: Int
+            get() = sp.getInt("float_y$name", 1000)
+            set(v) = sp.edit().putInt("float_y$name", v).apply()
+        /** How much bigger than its smallest it was made, per mille (1000 = the smallest). */
+        var scale: Int
+            get() = sp.getInt("float_scale$name", usualScale).coerceAtLeast(1000)
+            set(v) = sp.edit().putInt("float_scale$name", v).apply()
+    }
+    val phoneFloat = Float("", 1000)
+    private val wideFloat = Float("_wide", 1250)
+    private val tallFloat = Float("_tall", 1250)
+    /** A large screen's floating keyboard, in landscape ([wide]) or in portrait. */
+    fun largeFloat(wide: Boolean) = if (wide) wideFloat else tallFloat
+
+    /** The keyboard's shape on a large screen, kept for landscape ([wide]) and for portrait: floating and split until changed. */
+    fun shape(wide: Boolean): Shape {
+        val kept = sp.getString(if (wide) "shape_wide" else "shape_tall", null)
+        return Shape.entries.firstOrNull { it.name == kept } ?: if (wide) Shape.FLOATING else Shape.SPLIT
+    }
+    fun keepShape(wide: Boolean, shape: Shape) = sp.edit().putString(if (wide) "shape_wide" else "shape_tall", shape.name).apply()
 
     /** The settings sections left open, remembered between visits. */
     var settingsOpen: Set<String>

@@ -80,7 +80,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private var rows: List<List<Key>> = Layouts.rows(Mode.LETTERS)
     private var keys: List<Key> = rows.flatten()
-    /** On a large screen (an unfolded phone, a tablet) the keys are split in two halves, as the Samsung keyboard does there. */
+    /** On a large screen (an unfolded phone, a tablet) the keys may be split in two halves, as the Samsung keyboard does there. */
+    var halves = false
     private var split = false
     private var splitRows = false
 
@@ -156,7 +157,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         baseDirty = true
         if (wInt == 0) return
         val w = wInt.toFloat()
-        split = !mode.pad && resources.configuration.smallestScreenWidthDp >= SPLIT_MIN_DP
+        split = halves && !mode.pad
         if (split != splitRows) { rows = Layouts.rows(mode, split); keys = rows.flatten(); splitRows = split }
         keyH = fillKeyH()
         rowGap = gap
@@ -684,8 +685,6 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val LETTER_LIFT = 0.03f
         /** How far below the line a letter must reach, in its own size, to count as having a tail. */
         const val TAIL = 0.12f
-        /** Screens at least this wide on their short side get the split keyboard. */
-        const val SPLIT_MIN_DP = 600
         /** The gap between split keys, as a share of a key's width (the Samsung keyboard's). */
         const val SPLIT_GAP = 0.24f
         /** The iOS 27 keyboard's pads above and below the keys (dp), which with its row gaps make the keyboard's height. */

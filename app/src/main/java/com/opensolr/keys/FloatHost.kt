@@ -10,16 +10,16 @@ import android.widget.FrameLayout
 import kotlin.math.roundToInt
 
 /**
- * In landscape the keys float over the app: this fills the keyboard's window, see-through, and holds the keyboard
- * [panel] where the finger last left it (kept in [prefs] as shares of the room it can move in), at the size it was
- * last given: from its smallest (a little over half the width) up to what the screen holds.
+ * The keys float over the app (a phone in landscape, a large screen when asked to): this fills the keyboard's window, see-through, and holds the keyboard
+ * [panel] where the finger last left it (kept in [place] as shares of the room it can move in), at the size it was
+ * last given: from its smallest ([least] px wide for a window that wide) up to what the screen holds.
  */
-class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs) : FrameLayout(ctx) {
+class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.Float, private val least: (Int) -> kotlin.Float) : FrameLayout(ctx) {
     private val d = resources.displayMetrics.density
     private val margin = 6 * d
     /** Where the keyboard is, as shares of the room it can move in: the finger changes them, every layout puts it there. */
-    private var fx = prefs.floatX / 1000f
-    private var fy = prefs.floatY / 1000f
+    private var fx = place.x / 1000f
+    private var fy = place.y / 1000f
     /** The panel's width against its smallest; the keys grow with it (set by the keyboard). */
     var scale = 1f
     /** Width the panel has on top of its share, in px: the room at its sides for the resize line. */
@@ -55,8 +55,8 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
-        // the keyboard takes a little over half the width; the window is the whole screen, the app shows around the keys
-        val pw = (w * WIDTH_SHARE * scale + extraWidth).coerceAtMost(w - 2 * margin).roundToInt()
+        // the window is the whole screen, the app shows around the keys
+        val pw = (least(w) * scale + extraWidth).coerceAtMost(w - 2 * margin).roundToInt()
         if (panel.layoutParams.width != pw) panel.layoutParams = (panel.layoutParams as LayoutParams).apply { width = pw }
         measureChild(panel, MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
         setMeasuredDimension(w, h)
@@ -78,7 +78,7 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     }
 
     /** The smallest panel's width: the size the drag of the corner is measured against. */
-    fun smallestWidth(): Float = width * WIDTH_SHARE
+    fun smallestWidth(): Float = least(width)
 
     /** The largest scale the screen holds, for a panel now [scaleNow] times its smallest and [panelHeight] tall. */
     fun largestScale(scaleNow: Float): Float {
@@ -178,22 +178,24 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     /** The finger let go: the place is kept for the next time. */
     fun keep() {
         holdX = Float.NaN; holdY = Float.NaN
-        prefs.floatX = (fx * 1000).roundToInt()
-        prefs.floatY = (fy * 1000).roundToInt()
-        prefs.floatScale = (scale * 1000).roundToInt()
+        place.x = (fx * 1000).roundToInt()
+        place.y = (fy * 1000).roundToInt()
+        place.scale = (scale * 1000).roundToInt()
         requestLayout()
     }
 
-    private companion object {
-        const val WIDTH_SHARE = 0.55f
+    companion object {
+        /** The smallest floating keyboard: on a phone a share of the screen's width, on a large screen a width in dp. */
+        const val PHONE_SHARE = 0.55f
+        const val LARGE_DP = 540f
         /** The corner line, in dp: its middle's distance from the panel's edges (between them and the emoji button, 14dp
          *  in, its corner round the same centre as the panel's), how far along each side it reaches, its stroke (the
          *  grip's thickness); the corner a touch pulls it in, and the strip outside the button within it. */
-        const val MARK_INSET = 9f
-        const val MARK_LEN = 32f
-        const val MARK_WIDTH = 4f
-        const val MARK_ZONE = 44f
-        const val MARK_FREE = 14f
+        private const val MARK_INSET = 9f
+        private const val MARK_LEN = 32f
+        private const val MARK_WIDTH = 4f
+        private const val MARK_ZONE = 44f
+        private const val MARK_FREE = 14f
     }
 }
 
