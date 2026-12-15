@@ -9,13 +9,13 @@ import android.widget.EditText
 class WordsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setDecorFitsSystemWindows(false)
+        Bars.underBars(window)
         setContentView(R.layout.activity_words)
         val prefs = Prefs(this)
         val root = findViewById<android.view.View>(R.id.words_root)
         val pad = (20 * resources.displayMetrics.density).toInt()
         root.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+            val bars = Bars.page(insets)
             v.setPadding(pad, pad + bars.top, pad, pad + bars.bottom)
             insets
         }

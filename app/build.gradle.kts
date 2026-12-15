@@ -13,6 +13,9 @@ val signingProperties = Properties().apply {
 }
 
 android {
+    // a call newer than the phone it runs on stops the release
+    lint { fatal += "NewApi" }
+
     namespace = "com.opensolr.keys"
     compileSdk = 36
 

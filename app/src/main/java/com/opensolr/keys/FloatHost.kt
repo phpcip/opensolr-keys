@@ -102,9 +102,8 @@ class FloatHost(ctx: Context, private val panel: View, private val prefs: Prefs)
     }
 
     /** The status bar above and the gesture bar below stay clear of the keys. */
-    private fun topEdge(): Float = margin + (rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0)
-    private fun bottomEdge(): Float = margin + (rootWindowInsets?.getInsets(
-        android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0)
+    private fun topEdge(): Float = margin + Bars.top(rootWindowInsets)
+    private fun bottomEdge(): Float = margin + Bars.reserved(rootWindowInsets)
 
     private fun roomX() = (width - panel.width - 2 * margin).coerceAtLeast(0f)
     private fun roomY() = (height - panel.height - topEdge() - bottomEdge()).coerceAtLeast(0f)

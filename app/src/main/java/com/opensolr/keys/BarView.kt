@@ -23,7 +23,7 @@ import kotlin.math.min
  * empty bar goes to the keys through [forward].
  */
 class BarView(ctx: Context, private val keyColor: Int, private val pressColor: Int, private val ink: Int, private val glass: Glass) : View(ctx) {
-    enum class Kind { WORD, EMOJI, FIX, CLIP, SEARCH, CLOSE, ADD, ADDED }
+    enum class Kind { WORD, EMOJI, FIX, CLIP, SEARCH, CLOSE, ADD, ADDED, PAGE }
 
     /** One chip: [tap] for the chip, [close] for its × part (the correction and the clipboard have one). */
     class Item(val kind: Kind, val label: String, val tap: () -> Unit, val close: (() -> Unit)? = null)

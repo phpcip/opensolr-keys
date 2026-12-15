@@ -76,6 +76,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     private var viewWasHidden = true
     /** Non-null while the keys type into the emoji search instead of the app. */
     private var emojiSearch: String? = null
+    /** The number pad this field opens with, and whether the user left it for the letters (the bar's ABC and Numpad). */
+    @Volatile private var fieldPad: Mode? = null
+    @Volatile private var padLeft = false
     /** The emoji suggestions of the word just replaced by one of them: they stay on the bar for more taps. */
     private var stickyEmoji: List<String>? = null
     /** The word just picked from the bar: the space after it is written when the next word starts, so punctuation sits right against it. */
@@ -262,8 +265,10 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         viewReady = true
         root.viewTreeObserver.addOnGlobalLayoutListener {
             hideSystemImeBar()
+            // the system's bars can change while the keyboard lives (gestures to buttons, a turned tablet)
+            applyBottomSpace()
             // the keys are kept from the side edge gestures; the strip over the gesture bar stays the system's
-            root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, root.width, if (floating) root.height else spacer.top))
+            Bars.keepBackOff(root, android.graphics.Rect(0, 0, root.width, if (floating) root.height else spacer.top))
         }
         // rounded at the top as the iOS keyboard, and at the bottom as the screen's own corners: the box blends into the phone
         val t = TOP_CORNER_DP * d
@@ -358,7 +363,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         root.elevation = 10 * d
         root.viewTreeObserver.addOnGlobalLayoutListener {
             hideSystemImeBar()
-            root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, root.width, root.height))
+            Bars.keepBackOff(root, android.graphics.Rect(0, 0, root.width, root.height))
         }
         host = h
         return h
@@ -401,13 +406,17 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         // Number fields get a pad that fits them; a numeric password is a PIN
         val numFlags = info.inputType and (InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-        kb.mode = when {
+        val page = when {
             cls == InputType.TYPE_CLASS_PHONE -> Mode.PHONE
             cls == InputType.TYPE_CLASS_DATETIME -> Mode.DATETIME
             cls == InputType.TYPE_CLASS_NUMBER && numFlags != 0 -> Mode.DIGITS
             cls == InputType.TYPE_CLASS_NUMBER -> Mode.PIN
             else -> Mode.LETTERS
         }
+        // a field's pad left for the letters stays left while the app only restarts the same field
+        fieldPad = page.takeIf { it.pad }
+        if (!restarting || fieldPad == null) padLeft = false
+        if (!padLeft) kb.mode = page
         val password = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         val plainUri = variation == InputType.TYPE_TEXT_VARIATION_URI || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
@@ -513,15 +522,12 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
     /**
      * The strip under the keys: the gesture bar's own height, never lower than its buttons need, plus the user's offset.
-     * Over a system bar that takes the touches itself (navigation with buttons, a tablet's taskbar) it stands above the bar;
-     * with gestures never: there the only buttons reported are the system's own in our window (its caption bar), hidden here.
+     * Over a system bar that takes the touches itself (navigation with buttons, a tablet's taskbar) it stands above the bar.
      */
     private fun applyBottomSpace() {
         val insets = window?.window?.decorView?.rootWindowInsets
-        val inset = insets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
-        val buttons = insets?.getInsets(WindowInsets.Type.tappableElement())?.bottom ?: 0
-        val own = insets?.getInsets(WindowInsets.Type.captionBar())?.bottom ?: 0
-        val taken = if (buttons > own) buttons else 0
+        val inset = Bars.bottom(insets)
+        val taken = Bars.buttons(insets)
         // docked, the emoji and hide buttons stand in the gesture bar's strip and the keys right over it; the user's offset
         // lifts both (floating, the keys are away from the gesture bar)
         val lift = (prefs.bottomOffsetDp * d).roundToInt() + taken
@@ -747,7 +753,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             // the keys' own business stays on the keys' thread: pages and the emoji panel
             KType.SHIFT -> {}
             KType.MODE -> kb.mode = when (key.label) { "123" -> Mode.NUMBERS; "#+=" -> Mode.SYMBOLS; else -> Mode.LETTERS }
-            KType.EMOJI -> { showEmoji(); work.post { if (emojiSearch != null) { emojiSearch = null; updateBar() } } }
+            KType.EMOJI -> { showEmoji(); work.post { if (emojiSearch != null) { endEmojiSearch(); updateBar() } } }
             else -> {
                 // a one-time shift is used up by the character it capitalized
                 if (key.type != KType.DELETE && kb.shift == KeyboardView.Shift.ON) kb.shift = KeyboardView.Shift.OFF
@@ -1006,12 +1012,15 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val empty = p.search == null && p.fix == null && p.add == null && p.added == null && p.words.isEmpty() && p.emojis.isEmpty()
         val clip = clipNow()
         val items = ArrayList<BarView.Item>()
+        // a number field: the way to the letters, for a field that asks for numbers and wants more, and back
+        if (fieldPad != null && emojiSearch == null && !panelOpen)
+            items.add(BarView.Item(BarView.Kind.PAGE, if (padLeft) "Numpad" else "ABC", { turnPage(!padLeft) }))
         if (empty) {
             // nothing to suggest: the clipboard to paste, if there is one
             if (clip != null) items.add(clipItem(clip))
         } else {
             p.search?.let { items.add(BarView.Item(BarView.Kind.SEARCH, it, p.searchTap)) }
-            if (p.searchClose) items.add(BarView.Item(BarView.Kind.CLOSE, "×", { emojiSearch = null; updateShift(); updateBar() }))
+            if (p.searchClose) items.add(BarView.Item(BarView.Kind.CLOSE, "×", { endEmojiSearch(); updateShift(); updateBar() }))
             p.add?.let { (w, a) -> items.add(BarView.Item(BarView.Kind.ADD, w, a)) }
             p.added?.let { items.add(BarView.Item(BarView.Kind.ADDED, it, {})) }
             p.fix?.let { items.add(BarView.Item(BarView.Kind.FIX, it, p.fixApply, p.fixDismiss)) }
@@ -1292,7 +1301,22 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     /** The emoji button (keys' thread). */
     private fun toggleEmoji() {
         if (panelOpen) hideEmoji() else showEmoji()
-        work.post { if (emojiSearch != null) { emojiSearch = null; updateShift() }; updateBar() }
+        work.post { if (emojiSearch != null) { endEmojiSearch(); updateShift() }; updateBar() }
+    }
+
+    /** A number field's letters, or its pad again (text thread). */
+    private fun turnPage(letters: Boolean) {
+        val pad = fieldPad ?: return
+        padLeft = letters
+        main.post { kb.dismissPopups(); kb.shift = KeyboardView.Shift.OFF; kb.mode = if (letters) Mode.LETTERS else pad }
+        updateBar()
+    }
+
+    /** The emoji search is over (text thread): a number field has its pad back, unless the user had left it. */
+    private fun endEmojiSearch() {
+        emojiSearch = null
+        val pad = fieldPad ?: return
+        if (!padLeft) main.post { kb.mode = pad }
     }
 
     /** The search chip on the bar (text thread): the keys type into the emoji search. */

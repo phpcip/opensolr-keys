@@ -31,6 +31,13 @@ object Accents {
     /** Which alternative starts selected: the comma on the period and comma keys, the first one elsewhere. */
     fun defaultIndex(ch: String, alts: String): Int = if (ch == "," || ch == ".") alts.indexOf(',').coerceAtLeast(0) else 0
 
+    /** What a number pad's key holds, always drawn in its corner: a phone number's star and hash, a number's slash and colon. */
+    fun ofPad(ch: String, mode: Mode): String? = when (mode) {
+        Mode.PHONE -> when (ch) { "." -> "*"; "," -> "#"; else -> null }
+        Mode.PIN, Mode.DIGITS -> when (ch) { "-" -> "/"; "+" -> ":"; else -> null }
+        else -> null
+    }
+
     /** The small symbol drawn in the key's corner. */
     fun hint(ch: String): String? = if (ch.length == 1) symbols[ch[0]]?.toString() else null
 
@@ -75,7 +82,7 @@ object Layouts {
             listOf(Key(KType.MODE, "#+=", weight = SIDE_KEY)) + chars(".,?!'^`") + Key(KType.DELETE, weight = SIDE_KEY),
             bottom("ABC")
         )
-        // Pads: a full four by four of equal square keys, every character in sight, none held on another key
+        // Pads: a full four by four of equal square keys, with their rarer signs held on another and marked on it
         Mode.PIN, Mode.DIGITS, Mode.PHONE -> pad("-+", ".,")
         Mode.DATETIME -> pad("/:", "-.")
         Mode.SYMBOLS -> listOf(

@@ -209,7 +209,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             y += rh + rowGap
         }
         // keep the system back gesture off every key
-        systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, wInt, y.roundToInt()))
+        Bars.keepBackOff(this, android.graphics.Rect(0, 0, wInt, y.roundToInt()))
     }
 
     /**
@@ -259,7 +259,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             }
             y += rh + rowGap
         }
-        systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, w.roundToInt(), y.roundToInt()))
+        Bars.keepBackOff(this, android.graphics.Rect(0, 0, w.roundToInt(), y.roundToInt()))
     }
 
     /**
@@ -273,7 +273,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private var baseDirty = true
 
     override fun onDraw(c: Canvas) {
-        if (bases.isEmpty() || !c.isHardwareAccelerated) {
+        if (android.os.Build.VERSION.SDK_INT < 29 || bases.isEmpty() || !c.isHardwareAccelerated) {
             c.drawColor(colorBg)
             for (k in keys) drawKey(c, k)
             return
@@ -347,7 +347,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         val ink = if (shiftOn) Color.BLACK else colorText
         when (k.type) {
             KType.CHAR -> {
-                val hint = if (mode == Mode.LETTERS) Accents.hint(k.text) else null
+                val hint = if (mode == Mode.LETTERS) Accents.hint(k.text) else if (mode.pad) Accents.ofPad(k.text, mode) else null
                 // a key with a symbol carries its letter a little smaller and higher, so the symbol has the corner to itself
                 text.color = ink
                 text.textSize = k.h * (if (hint != null) LETTER_WITH_HINT else 0.6f)
@@ -358,7 +358,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     // in the bottom right corner, wholly under the letter's baseline, where it touches no stroke of the letter;
                     // a letter with a tail below the line (g j p q y) has its top right corner free instead
                     text.getTextBounds(s, 0, s.length, glyph)
-                    val tail = glyph.bottom > text.textSize * TAIL
+                    val tail = mode.pad || glyph.bottom > text.textSize * TAIL
                     text.color = colorHint
                     text.textSize = k.h * HINT_SIZE
                     val hx = k.x + k.w - 5 * d - text.measureText(hint) / 2
@@ -602,8 +602,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun onLongPress() {
         val k = activeKey ?: return
-        if (mode.pad) return
-        val alts = Accents.of(k.text, mode == Mode.LETTERS && shift != Shift.OFF) ?: return
+        val alts = (if (mode.pad) Accents.ofPad(k.text, mode) else Accents.of(k.text, mode == Mode.LETTERS && shift != Shift.OFF)) ?: return
         // only the alternatives: the key's own letter is what a plain tap already gives
         val chars = alts
         previewView.clear()

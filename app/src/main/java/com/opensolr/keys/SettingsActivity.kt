@@ -23,7 +23,7 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setDecorFitsSystemWindows(false)
+        Bars.underBars(window)
         setContentView(R.layout.activity_settings)
         prefs = Prefs(this)
         feedback = Feedback(this, prefs)
@@ -31,11 +31,11 @@ class SettingsActivity : Activity() {
         val field = findViewById<android.view.View>(R.id.try_it)
         var imeShown = false
         scroll.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+            val bars = Bars.page(insets)
             v.setPadding(0, bars.top, 0, bars.bottom)
             // The field you type in is brought above the keyboard when the keyboard comes up; a keyboard that only
             // changes height (the size and offset sliders) leaves the page where it is
-            val ime = insets.getInsets(WindowInsets.Type.ime()).bottom > 0
+            val ime = Bars.keyboardUp(insets)
             if (ime && !imeShown && field.isFocused) revealAfterLayout(scroll, field)
             imeShown = ime
             insets
