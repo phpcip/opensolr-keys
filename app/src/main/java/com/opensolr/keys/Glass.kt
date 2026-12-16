@@ -48,16 +48,25 @@ class Glass(private val d: Float, private val fill: Int, private val pressFill: 
 
     private val shape = Path()
     private val edgeLine = Path()
+    /** What the two outlines were made for: the same ones drawn again are drawn from what the GPU already has. */
+    private val shapeBox = RectF()
+    private var shapeRadius = -1f
 
     /** Glass rounded at its top corners only and open at the bottom, its rim along the top and the sides: it runs on into what is under it. */
     fun roundTop(c: Canvas, box: RectF, radius: Float, pressed: Boolean) {
         shade(box.top, box.bottom)
-        shape.reset()
-        shape.addRoundRect(box, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), Path.Direction.CW)
+        if (box != shapeBox || radius != shapeRadius) { shapeBox.set(box); shapeRadius = radius; outline(box, radius) }
         paint.shader = null; paint.color = if (pressed) pressFill else fill
         c.drawPath(shape, paint)
         paint.shader = sheen
         c.drawPath(shape, paint)
+        rim.shader = rimShade
+        c.drawPath(edgeLine, rim)
+    }
+
+    private fun outline(box: RectF, radius: Float) {
+        shape.reset()
+        shape.addRoundRect(box, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), Path.Direction.CW)
         val h = rim.strokeWidth / 2
         r.set(box); r.inset(h, h)
         val k = (radius - h).coerceIn(0f, minOf(r.width(), r.height()) / 2)
@@ -68,8 +77,6 @@ class Glass(private val d: Float, private val fill: Int, private val pressFill: 
         edgeLine.lineTo(r.right - k, r.top)
         edgeLine.arcTo(r.right - 2 * k, r.top, r.right, r.top + 2 * k, 270f, 90f, false)
         edgeLine.lineTo(r.right, box.bottom)
-        rim.shader = rimShade
-        c.drawPath(edgeLine, rim)
     }
 
     /** A disc of glass. */
