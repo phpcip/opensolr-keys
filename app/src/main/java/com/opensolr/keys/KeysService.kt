@@ -16,6 +16,20 @@ import kotlin.math.roundToInt
 
 private val Spaces = Regex("\\s+")
 
+/** The start of [t] as one line of at most [LINE] characters, more than any bar shows: a long text is not read to its end. */
+internal fun clipboardLine(t: String): String {
+    val from = t.indexOfFirst { !it.isWhitespace() }
+    val to = t.indexOfLast { !it.isWhitespace() } + 1
+    var take = 2 * LINE
+    while (from >= 0) {
+        val line = t.substring(from, minOf(from + take, to)).replace(Spaces, " ")
+        if (line.length >= LINE || from + take >= to) return line.take(LINE)
+        take *= 4
+    }
+    return ""
+}
+private const val LINE = 1000
+
 class KeysService : InputMethodService(), KeyboardView.Listener {
     private companion object {
         /** Word suggestions on the bar at once. */
@@ -1085,7 +1099,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
                 clip.description?.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true
             val text = clipText
             clipOffer = if (text.isNullOrBlank() || text.hashCode().toString() == dismissedClip) null else text
-            clipOffer?.let { t -> clipLine = if (clipSensitive) "••••••" else t.trim().replace(Spaces, " ") }
+            clipOffer?.let { t -> clipLine = if (clipSensitive) "••••••" else clipboardLine(t) }
         }
         return clipOffer
     }
