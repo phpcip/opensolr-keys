@@ -37,14 +37,14 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     var listener: Listener? = null
     var sizePercent = 100
-        set(v) { field = v; requestLayout() }
+        set(v) { if (v != field) { field = v; requestLayout() } }
     /** The key height at 100% size, in dp: shorter on the floating keyboard of landscape. */
     var baseKeyDp = 48f
         set(v) { if (v != field) { field = v; requestLayout() } }
     var enterLabel = "return"
-        set(v) { if (v != field) baseDirty = true; field = v; invalidate() }
+        set(v) { if (v != field) { field = v; baseDirty = true; invalidate() } }
     var mode = Mode.LETTERS
-        set(v) { field = v; rows = Layouts.rows(v); keys = rows.flatten(); splitRows = false; layoutKeys(width); baseDirty = true; invalidate() }
+        set(v) { if (v == field) return; field = v; rows = Layouts.rows(v); keys = rows.flatten(); splitRows = false; layoutKeys(width); baseDirty = true; invalidate() }
     var longPressMs = 300L
     /** Likelihood of each letter a..z coming next in the word being typed; null when unknown. Set by the service. */
     @Volatile var nextLetter: FloatArray? = null

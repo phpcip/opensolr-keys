@@ -497,7 +497,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
      * [started] false: the keys shown again on a field that stayed open, whose text the app may have changed meanwhile.
      */
     private fun startField(info: EditorInfo, started: Boolean, restarting: Boolean, fresh: Boolean, correct: Boolean, caps: Int) {
-        clipKnown = false
+        if (clipMayDiffer()) clipKnown = false
         if (started) {
             // the same field started again empty (a chat after its send button): the text went out
             if (restarting && android.os.Build.VERSION.SDK_INT >= 30 &&
@@ -1089,7 +1089,14 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         updateBar()
     })
 
-    /** The clipboard as the bar offers it, read again only when it changed or a field opened, never at every key. */
+    /** When the clip last read was copied; 0 when there was none, or the phone does not say. */
+    private var clipStamp = 0L
+
+    /** Whether the clipboard must be read again at a field's opening: asked by its time alone, the text stays where it is. */
+    private fun clipMayDiffer(): Boolean =
+        clipText == null || clipStamp == 0L || runCatching { clipboard.primaryClipDescription }.getOrNull()?.timestamp != clipStamp
+
+    /** The clipboard as the bar offers it, read again only when it changed, never at every key. */
     private fun clipNow(): String? {
         if (!clipKnown) {
             clipKnown = true
@@ -1097,6 +1104,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             clipText = if (clip == null || clip.itemCount == 0) null else runCatching { clip.getItemAt(0).coerceToText(this)?.toString() }.getOrNull()
             clipSensitive = clip != null && android.os.Build.VERSION.SDK_INT >= 33 &&
                 clip.description?.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true
+            clipStamp = clip?.description?.timestamp ?: 0
             val text = clipText
             clipOffer = if (text.isNullOrBlank() || text.hashCode().toString() == dismissedClip) null else text
             clipOffer?.let { t -> clipLine = if (clipSensitive) "••••••" else clipboardLine(t) }
