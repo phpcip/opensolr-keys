@@ -1,0 +1,3 @@
+On a large screen a switch beside the keyboard changes its shape: whole, split in two halves, or floating, kept apart for landscape and portrait.
+
+A word you correct by hand is learned at once and comes up among the suggestions.
