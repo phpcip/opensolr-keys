@@ -140,36 +140,23 @@ class BarView(ctx: Context, private val keyColor: Int, private val pressColor: I
     }
 
     /** The clipboard as one line, short enough to leave the suggestions and its × their places. */
-    private fun clipText(s: String): String {
-        val w = if (width > 0) width else resources.displayMetrics.widthPixels
-        if (w != cutFor || s != cutOf) {
-            cut = TextUtils.ellipsize(s, clipPaint, w.toFloat() - 170 * d - 20 * d, TextUtils.TruncateAt.END).toString()
-            cutOf = s; cutFor = w
-        }
-        return cut
-    }
-    /** The last line cut, the width it was cut for and what came out: measured again only when one of them changes. */
-    private var cutOf = ""
-    private var cutFor = -1
-    private var cut = ""
+    private fun clipText(s: String): String =
+        TextUtils.ellipsize(s, clipPaint, (if (width > 0) width.toFloat() else resources.displayMetrics.widthPixels.toFloat()) - 170 * d - 20 * d, TextUtils.TruncateAt.END).toString()
 
     private fun maxScroll() = max(0, (contentW - width).toInt())
     private fun scrolls() = contentW > width + 1
 
     override fun onDraw(c: Canvas) {
-        // the band stays where it is while the row scrolls: the same band moved along by the scroll, the chips clipped to it
+        // the band stays where it is while the row scrolls: drawn at the scroll offset, the chips clipped to it
         val inset = BAND_INSET * d
         // the band sits right on the keys' top row and runs on into it: rounded at the top only, concentric with the keyboard's corners
+        band.set(scrollX + inset, inset, scrollX + width - inset, height.toFloat())
         val radius = (height - 2 * inset) / 2
-        if (band.right != width - inset || band.bottom != height.toFloat()) {
-            band.set(inset, inset, width - inset, height.toFloat())
-            bandClip.reset()
-            bandClip.addRoundRect(band, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), android.graphics.Path.Direction.CW)
-        }
-        c.save(); c.translate(scrollX.toFloat(), 0f)
         glass.roundTop(c, band, radius, false)
-        if (quiet) { c.restore(); return }
-        c.clipPath(bandClip); c.translate(-scrollX.toFloat(), 0f)
+        if (quiet) return
+        bandClip.reset()
+        bandClip.addRoundRect(band, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), android.graphics.Path.Direction.CW)
+        c.save(); c.clipPath(bandClip)
         val top = (band.top + band.bottom - chipH) / 2
         for (l in laid) {
             val pressed = l === held

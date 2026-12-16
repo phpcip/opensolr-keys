@@ -47,26 +47,16 @@ class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.
     private var holdCorner = Corner.TOP_RIGHT
     private var holdX = Float.NaN
     private var holdY = Float.NaN
-    /** The size the panel is shown at while a corner is dragged, its own drawing scaled to it; 0 when it is shown as it is. */
-    private var shownW = 0
-    private var shownH = 0
-    private var shownScale = 1f
-    private val panelW: Int get() = if (shownW > 0) shownW else panel.width
-    /** The panel's height as it is seen. */
-    val panelH: Int get() = if (shownH > 0) shownH else panel.height
 
     init {
-        panel.pivotX = 0f; panel.pivotY = 0f
         addView(panel, LayoutParams(0, LayoutParams.WRAP_CONTENT))
     }
-
-    private fun widthAt(scale: Float, w: Int): Int = (least(w) * scale + extraWidth).coerceAtMost(w - 2 * margin).roundToInt()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         // the window is the whole screen, the app shows around the keys
-        val pw = widthAt(scale, w)
+        val pw = (least(w) * scale + extraWidth).coerceAtMost(w - 2 * margin).roundToInt()
         if (panel.layoutParams.width != pw) panel.layoutParams = (panel.layoutParams as LayoutParams).apply { width = pw }
         measureChild(panel, MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
         setMeasuredDimension(w, h)
@@ -74,20 +64,16 @@ class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         panel.layout(0, 0, panel.measuredWidth, panel.measuredHeight)
-        if (shownW > 0) showScaled() else place(fx, fy)
-    }
-
-    /** Resizing: the panel drawn at its new size, the held corner where it was, the shares worked out again from it. */
-    private fun showScaled() {
-        panel.scaleX = shownW / panel.width.toFloat()
-        panel.scaleY = shownH / panel.height.toFloat()
-        val right = holdCorner == Corner.TOP_RIGHT || holdCorner == Corner.BOTTOM_RIGHT
-        val bottom = holdCorner == Corner.BOTTOM_LEFT || holdCorner == Corner.BOTTOM_RIGHT
-        val x = (if (right) holdX - shownW else holdX).coerceIn(margin, margin + roomX())
-        val y = (if (bottom) holdY - shownH else holdY).coerceIn(topEdge(), topEdge() + roomY())
-        val rx = roomX(); val ry = roomY()
-        fx = if (rx > 0f) (x - margin) / rx else 0.5f
-        fy = if (ry > 0f) (y - topEdge()) / ry else 1f
+        if (!holdX.isNaN()) {
+            // resizing: the held corner where it was, the shares worked out again from it
+            val right = holdCorner == Corner.TOP_RIGHT || holdCorner == Corner.BOTTOM_RIGHT
+            val bottom = holdCorner == Corner.BOTTOM_LEFT || holdCorner == Corner.BOTTOM_RIGHT
+            val x = (if (right) holdX - panel.width else holdX).coerceIn(margin, margin + roomX())
+            val y = (if (bottom) holdY - panel.height else holdY).coerceIn(topEdge(), topEdge() + roomY())
+            val rx = roomX(); val ry = roomY()
+            fx = if (rx > 0f) (x - margin) / rx else 0.5f
+            fy = if (ry > 0f) (y - topEdge()) / ry else 1f
+        }
         place(fx, fy)
     }
 
@@ -99,16 +85,12 @@ class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.
         val byWidth = (width - 2 * margin - extraWidth) / smallestWidth()
         val room = height - topEdge() - bottomEdge()
         // the panel grows less than in proportion (its bars keep their height): this bound is on the safe side
-        val byHeight = if (panelH > 0) scaleNow * room / panelH else byWidth
+        val byHeight = if (panel.height > 0) scaleNow * room / panel.height else byWidth
         return minOf(byWidth, byHeight).coerceAtLeast(1f)
     }
 
-    /**
-     * The [dragged] corner is being pulled: the panel, [scaleNow] times its smallest and [height] tall, grows or shrinks from
-     * the opposite one, which stays put. Nothing is laid out or made again: that is done once, when the finger lifts ([settle]).
-     */
-    fun holdCorner(dragged: Int, scaleNow: Float, height: Int) {
-        if (panel.width == 0 || panel.height == 0) return
+    /** The [dragged] corner is being pulled: the panel grows or shrinks from the opposite one, which stays put. */
+    fun holdCorner(dragged: Int) {
         if (holdX.isNaN()) {
             holdCorner = Corner.opposite(dragged)
             val right = holdCorner == Corner.TOP_RIGHT || holdCorner == Corner.BOTTOM_RIGHT
@@ -116,22 +98,15 @@ class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.
             holdX = panel.translationX + if (right) panel.width.toFloat() else 0f
             holdY = panel.translationY + if (bottom) panel.height.toFloat() else 0f
         }
-        shownW = widthAt(scaleNow, width); shownH = height; shownScale = scaleNow
-        showScaled()
-    }
-
-    /** The finger let go of the corner: the panel gets the size it was shown at, in the same place. */
-    fun settle() {
-        if (shownW > 0) { scale = shownScale; shownW = 0; shownH = 0; panel.scaleX = 1f; panel.scaleY = 1f }
-        keep()
+        requestLayout()
     }
 
     /** The status bar above and the gesture bar below stay clear of the keys. */
     private fun topEdge(): Float = margin + Bars.top(rootWindowInsets)
     private fun bottomEdge(): Float = margin + Bars.reserved(rootWindowInsets)
 
-    private fun roomX() = (width - panelW - 2 * margin).coerceAtLeast(0f)
-    private fun roomY() = (height - panelH - topEdge() - bottomEdge()).coerceAtLeast(0f)
+    private fun roomX() = (width - panel.width - 2 * margin).coerceAtLeast(0f)
+    private fun roomY() = (height - panel.height - topEdge() - bottomEdge()).coerceAtLeast(0f)
 
     private fun place(fx: Float, fy: Float) {
         panel.translationX = margin + roomX() * fx.coerceIn(0f, 1f)
@@ -156,7 +131,7 @@ class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.
         markPaint.color = if (pulled) markPressed else markColor
         markPaint.strokeWidth = MARK_WIDTH * d
         c.save()
-        c.translate(panel.translationX, panel.translationY + panelH)
+        c.translate(panel.translationX, panel.translationY + panel.height)
         c.scale(1f, -1f)
         c.drawPath(markPath(), markPaint)
         c.restore()
@@ -187,8 +162,8 @@ class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.
     }
 
     /**
-     * The finger moved the grip by [dx], [dy]. The part of the screen that takes touches is sent with every frame drawn, so
-     * it moves with the keyboard (a touch beside it goes to the app, never one on it); a layout follows at the end ([keep]).
+     * The finger moved the grip by [dx], [dy]. A layout follows, so the part of the screen that takes touches moves with
+     * the keyboard (a touch beside it goes to the app, never one on it).
      */
     fun moveBy(dx: Float, dy: Float) {
         val x = (panel.translationX + dx).coerceIn(margin, margin + roomX())
@@ -197,6 +172,7 @@ class FloatHost(ctx: Context, private val panel: View, private val place: Prefs.
         fx = if (rx > 0f) (x - margin) / rx else 0.5f
         fy = if (ry > 0f) (y - topEdge()) / ry else 1f
         place(fx, fy)
+        requestLayout()
     }
 
     /** The finger let go: the place is kept for the next time. */

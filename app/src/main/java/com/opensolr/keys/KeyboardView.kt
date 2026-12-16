@@ -37,14 +37,14 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     var listener: Listener? = null
     var sizePercent = 100
-        set(v) { if (v != field) { field = v; requestLayout() } }
+        set(v) { field = v; requestLayout() }
     /** The key height at 100% size, in dp: shorter on the floating keyboard of landscape. */
     var baseKeyDp = 48f
         set(v) { if (v != field) { field = v; requestLayout() } }
     var enterLabel = "return"
-        set(v) { if (v != field) { field = v; baseDirty = true; invalidate() } }
+        set(v) { if (v != field) baseDirty = true; field = v; invalidate() }
     var mode = Mode.LETTERS
-        set(v) { if (v == field) return; field = v; rows = Layouts.rows(v); keys = rows.flatten(); splitRows = false; layoutKeys(width); baseDirty = true; invalidate() }
+        set(v) { field = v; rows = Layouts.rows(v); keys = rows.flatten(); splitRows = false; layoutKeys(width); baseDirty = true; invalidate() }
     var longPressMs = 300L
     /** Likelihood of each letter a..z coming next in the word being typed; null when unknown. Set by the service. */
     @Volatile var nextLetter: FloatArray? = null
@@ -133,9 +133,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     init { isClickable = true }
 
-    /** The keyboard's height, with keys [keyDp] high at 100% size. */
-    fun keyboardHeight(keyDp: Float = baseKeyDp): Int {
-        val kh = keyDp * d * sizePercent / 100f
+    fun keyboardHeight(): Int {
+        val kh = baseKeyDp * d * sizePercent / 100f
         // a number pad is as tall as the letters: its four rows make bigger keys, and the keyboard never jumps
         val n = if (mode.pad) LETTER_ROWS else rows.size
         val rowsH = if (mode.pad) n * kh else rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()

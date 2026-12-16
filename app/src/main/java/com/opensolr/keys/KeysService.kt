@@ -16,20 +16,6 @@ import kotlin.math.roundToInt
 
 private val Spaces = Regex("\\s+")
 
-/** The start of [t] as one line of at most [LINE] characters, more than any bar shows: a long text is not read to its end. */
-internal fun clipboardLine(t: String): String {
-    val from = t.indexOfFirst { !it.isWhitespace() }
-    val to = t.indexOfLast { !it.isWhitespace() } + 1
-    var take = 2 * LINE
-    while (from >= 0) {
-        val line = t.substring(from, minOf(from + take, to)).replace(Spaces, " ")
-        if (line.length >= LINE || from + take >= to) return line.take(LINE)
-        take *= 4
-    }
-    return ""
-}
-private const val LINE = 1000
-
 class KeysService : InputMethodService(), KeyboardView.Listener {
     private companion object {
         /** Word suggestions on the bar at once. */
@@ -258,7 +244,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         outInsets.visibleTopInsets = h
         outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
         root.getLocationInWindow(loc)
-        outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + (root.width * root.scaleX).roundToInt(), loc[1] + (root.height * root.scaleY).roundToInt())
+        outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height)
     }
 
     override fun onCreateInputView(): View {
@@ -303,7 +289,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         emojiPanel = null
         panelOpen = false
         viewReady = true
-        onEachLayout {
+        root.viewTreeObserver.addOnGlobalLayoutListener {
             hideSystemImeBar()
             // the system's bars can change while the keyboard lives (gestures to buttons, a turned tablet)
             applyBottomSpace()
@@ -321,21 +307,12 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         return root
     }
 
-    private var eachLayout: android.view.ViewTreeObserver.OnGlobalLayoutListener? = null
-
-    /** [run] at every layout of the window, in place of the one for the keyboard built before: the window outlives its views and keeps theirs. */
-    private fun onEachLayout(run: () -> Unit) {
-        eachLayout?.let { window?.window?.decorView?.viewTreeObserver?.removeOnGlobalLayoutListener(it) }
-        eachLayout = android.view.ViewTreeObserver.OnGlobalLayoutListener { run() }.also { root.viewTreeObserver.addOnGlobalLayoutListener(it) }
-    }
-
     /** The floating keyboard's size against its smallest (1 = the smallest). */
     private var floatScale = 1f
 
     /**
      * The [corner] dragged by [dx], [dy]: outwards makes the keyboard bigger, inwards smaller, never smaller than it
-     * starts nor bigger than the screen holds. Width and key height grow together; the opposite corner stays put. While
-     * it is dragged the keyboard is only shown at the new size; it is made in it when the finger lifts ([resized]).
+     * starts nor bigger than the screen holds. Width and key height grow together; the opposite corner stays put.
      */
     private fun resizeFloating(h: FloatHost, corner: Int, dx: Float, dy: Float) {
         val w0 = h.smallestWidth()
@@ -344,20 +321,13 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val left = corner == Corner.TOP_LEFT || corner == Corner.BOTTOM_LEFT
         val top = corner == Corner.TOP_LEFT || corner == Corner.TOP_RIGHT
         val byX = (if (left) -dx else dx) / w0
-        val byY = (if (top) -dy else dy) / (h.panelH / floatScale).coerceAtLeast(1f)
+        val byY = (if (top) -dy else dy) / (root.height / floatScale).coerceAtLeast(1f)
         val next = (floatScale + if (kotlin.math.abs(byX) >= kotlin.math.abs(byY)) byX else byY).coerceIn(1f, h.largestScale(floatScale))
         if (next == floatScale) return
         floatScale = next
-        // as tall as it will be laid out: the bars keep their height, the keys, or the emoji over them, take what they need
-        val bars = (0 until root.childCount).map { root.getChildAt(it) }.sumOf { if (it === content) 0 else it.layoutParams.height }
-        val emoji = emojiPanel?.takeIf { it.visibility == View.VISIBLE }?.layoutParams?.height ?: 0
-        h.holdCorner(corner, next, minOf(bars + max(kb.keyboardHeight(floatKeyDp() * next), emoji), h.height))
-    }
-
-    private fun resized(h: FloatHost) {
-        // a keyboard built anew meanwhile (the phone turned under the finger) has its own size
-        if (h === host) kb.baseKeyDp = floatKeyDp() * floatScale
-        h.settle()
+        h.scale = next
+        kb.baseKeyDp = floatKeyDp() * next
+        h.holdCorner(corner)
     }
 
     /** The dock under the keys: emoji at the far left (held, the settings cog and the Opensolr logo rise over it), hide at the far right. */
@@ -399,7 +369,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         h.markColor = kb.colorSpecial
         h.markPressed = kb.colorText
         h.onResize = { corner, dx, dy -> resizeFloating(h, corner, dx, dy) }
-        h.onResized = { resized(h) }
+        h.onResized = { h.keep() }
         h.onGrab = { feedback.key(Feedback.Kind.STANDARD) }
         root.addView(GripView(this, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
             0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (GripView.HEIGHT * d).roundToInt()))
@@ -419,7 +389,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         root.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = FLOAT_CORNER_DP * d; setColor(kb.colorBg) }
         root.clipToOutline = true
         root.elevation = 10 * d
-        onEachLayout {
+        root.viewTreeObserver.addOnGlobalLayoutListener {
             hideSystemImeBar()
             Bars.keepBackOff(root, android.graphics.Rect(0, 0, root.width, root.height))
         }
@@ -513,7 +483,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
      * [started] false: the keys shown again on a field that stayed open, whose text the app may have changed meanwhile.
      */
     private fun startField(info: EditorInfo, started: Boolean, restarting: Boolean, fresh: Boolean, correct: Boolean, caps: Int) {
-        if (clipMayDiffer()) clipKnown = false
+        clipKnown = false
         if (started) {
             // the same field started again empty (a chat after its send button): the text went out
             if (restarting && android.os.Build.VERSION.SDK_INT >= 30 &&
@@ -1105,14 +1075,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         updateBar()
     })
 
-    /** When the clip last read was copied; 0 when there was none, or the phone does not say. */
-    private var clipStamp = 0L
-
-    /** Whether the clipboard must be read again at a field's opening: asked by its time alone, the text stays where it is. */
-    private fun clipMayDiffer(): Boolean =
-        clipText == null || clipStamp == 0L || runCatching { clipboard.primaryClipDescription }.getOrNull()?.timestamp != clipStamp
-
-    /** The clipboard as the bar offers it, read again only when it changed, never at every key. */
+    /** The clipboard as the bar offers it, read again only when it changed or a field opened, never at every key. */
     private fun clipNow(): String? {
         if (!clipKnown) {
             clipKnown = true
@@ -1120,10 +1083,9 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             clipText = if (clip == null || clip.itemCount == 0) null else runCatching { clip.getItemAt(0).coerceToText(this)?.toString() }.getOrNull()
             clipSensitive = clip != null && android.os.Build.VERSION.SDK_INT >= 33 &&
                 clip.description?.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true
-            clipStamp = clip?.description?.timestamp ?: 0
             val text = clipText
             clipOffer = if (text.isNullOrBlank() || text.hashCode().toString() == dismissedClip) null else text
-            clipOffer?.let { t -> clipLine = if (clipSensitive) "••••••" else clipboardLine(t) }
+            clipOffer?.let { t -> clipLine = if (clipSensitive) "••••••" else t.trim().replace(Spaces, " ") }
         }
         return clipOffer
     }
@@ -1212,11 +1174,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             // the letters likely to come next widen their keys' targets: given before the slower words below
             offerLetters(seq, if (ended) Dictionary.nextLetters(word) else null)
             val fixed = if (wantFix) chooseFix(prev, whole, null) else null
-            // a newer key came meanwhile: nobody waits for the rest of this answer
-            if (gen != barGen) return@execute
             // the user's own words first, then the dictionary's
             val more = if (words && ended) (Learned.complete(word, WORD_CHIPS) + Dictionary.complete(prev, word, WORD_CHIPS)).distinctBy { it.lowercase() } else emptyList()
-            if (gen != barGen) return@execute
             val emojis = if (ended) Emoji.suggest(word) else emptyList()
             // a word no dictionary knows and nothing can complete: offered to be added to the user's words
             val lw = whole.lowercase()

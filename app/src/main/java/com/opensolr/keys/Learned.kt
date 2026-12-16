@@ -6,16 +6,7 @@ import android.content.Context
 object Learned {
     const val FILE = "learned_uses"
 
-    private class Snap(val plain: Array<String>, val words: Array<String>, val uses: IntArray, val byLen: HashMap<Int, IntArray>) {
-        /** The letters the words begin with. */
-        val firsts: List<Char> = plain.mapNotNull { it.firstOrNull() }.distinct()
-    }
-
-    /** The last question to [fix] and its answer, good for the same list with the same uses: the space key asks what the bar just asked. */
-    private class Answer(val snap: Snap, val turn: Int, val typed: String, val fix: String?)
-    @Volatile private var answer: Answer? = null
-    /** Counts the uses noted since the start. */
-    @Volatile private var turn = 0
+    private class Snap(val plain: Array<String>, val words: Array<String>, val uses: IntArray, val byLen: HashMap<Int, IntArray>)
 
     @Volatile private var snap = Snap(emptyArray(), emptyArray(), IntArray(0), HashMap())
     /** Uses counted since the last save; written in one go when a field closes. Touched on the dictionary's thread only. */
@@ -47,7 +38,6 @@ object Learned {
         val i = indexOf(s, word.lowercase())
         if (i < 0) return
         s.uses[i]++
-        turn++
         changed[s.words[i]] = s.uses[i]
     }
 
@@ -84,33 +74,13 @@ object Learned {
     /** The word of the list [typed] is one slip away from (a letter wrong, missing, extra or swapped, or diacritics), the most used. */
     fun fix(typed: String): String? {
         if (typed.length < 3) return null
-        val s = snap; val t = turn
-        answer?.let { if (it.snap === s && it.turn == t && it.typed == typed) return it.fix }
-        return find(s, typed).also { answer = Answer(s, t, typed, it) }
-    }
-
-    private fun find(s: Snap, typed: String): String? {
         val p = Dictionary.strip(typed.lowercase())
-        if (p.isEmpty()) return null
+        val s = snap
         var best = -1
-        // the most used; of those used as often the shortest, then the first in order
-        fun take(i: Int) {
-            if (best < 0 || s.uses[i] > s.uses[best] || s.uses[i] == s.uses[best] &&
-                (s.plain[i].length < s.plain[best].length || s.plain[i].length == s.plain[best].length && i < best)) best = i
-        }
-        // the slip after the first letter: the words of nearly its length that begin with the same one, which stand together
         for (len in p.length - 1..p.length + 1) {
             val ids = s.byLen[len] ?: continue
-            var lo = 0; var hi = ids.size
-            while (lo < hi) { val mid = (lo + hi) ushr 1; val w = s.plain[ids[mid]]; if (w.isEmpty() || w[0] < p[0]) lo = mid + 1 else hi = mid }
-            while (lo < ids.size && s.plain[ids[lo]][0] == p[0]) { if (oneSlip(p, s.plain[ids[lo]])) take(ids[lo]); lo++ }
+            for (i in ids) if (oneSlip(p, s.plain[i]) && (best < 0 || s.uses[i] > s.uses[best])) best = i
         }
-        // the first letter itself is the slip: what was meant is then known but for one letter, and looked up
-        fun look(plain: String) { var k = lowerBound(s.plain, plain); while (k < s.plain.size && s.plain[k] == plain) take(k++) }
-        val rest = p.substring(1)
-        look(rest)
-        if (p.length > 1) look("" + p[1] + p[0] + p.substring(2))
-        for (c in s.firsts) if (c != p[0]) { look(c + rest); look(c + p) }
         if (best < 0 || s.words[best] == typed.lowercase()) return null
         return Dictionary.recase(typed, s.words[best])
     }

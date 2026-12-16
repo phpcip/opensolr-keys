@@ -5,14 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 
 /**
  * Login codes that arrive by SMS, email, WhatsApp or any other app's notification are copied to the clipboard the
@@ -24,41 +20,20 @@ class CodeListener : NotificationListenerService() {
     // access just given (or the service started again): a code that arrived in the last minutes is caught too
     override fun onListenerConnected() {
         connected = true
-        getSharedPreferences("keys", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(onPrefChange)
-        if (!Prefs(this).codes) { letGo(); return }
         val since = System.currentTimeMillis() - RECENT_MS
-        search.execute {
-            runCatching { activeNotifications }.getOrNull()?.filter { it.postTime >= since && mayHoldCode(it) }?.sortedBy { it.postTime }?.forEach { look(it.notification) }
-        }
+        runCatching { activeNotifications }.getOrNull()?.filter { it.postTime >= since }?.sortedBy { it.postTime }?.forEach { onNotificationPosted(it) }
     }
 
     override fun onListenerDisconnected() {
         connected = false
-        getSharedPreferences("keys", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onPrefChange)
         // the phone let it go: it asks to be started again, so codes keep coming
-        if (Prefs(this).codes) runCatching { requestRebind(ComponentName(this, CodeListener::class.java)) }
+        runCatching { requestRebind(ComponentName(this, CodeListener::class.java)) }
     }
 
-    /** Codes switched off: the phone stops sending notifications here, until [wake] asks for them again. */
-    private val onPrefChange = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "codes" && connected && !Prefs(this).codes) letGo()
-    }
-    private fun letGo() { runCatching { requestUnbind() } }
-
-    // called on the keys' own thread: only what can hold a code goes on, and its text is read and searched elsewhere
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (mayHoldCode(sbn)) search.execute { look(sbn.notification) }
-    }
-
-    /** Not the keyboard's own, not a group's summary, not an ongoing one (music, a route, a download). */
-    private fun mayHoldCode(sbn: StatusBarNotification): Boolean {
-        val n = sbn.notification ?: return false
-        return n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) == 0 &&
-            sbn.packageName != packageName
-    }
-
-    private fun look(n: Notification) {
-        if (!Prefs(this).codes) return
+        if (!Prefs(this).codes || sbn.packageName == packageName) return
+        val n = sbn.notification ?: return
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val code = CodeFinder.find(textOf(n)) ?: return
         val now = System.currentTimeMillis()
         // the same code again (an update of the same message, a second app showing it) is not copied twice
@@ -87,9 +62,6 @@ class CodeListener : NotificationListenerService() {
     companion object {
         private const val REPEAT_MS = 120_000L
         private const val RECENT_MS = 300_000L
-        /** One thread, gone when there is nothing to search: the codes are taken one after the other, in the order they came. */
-        private val search = ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>()) { r -> Thread(r, "keys-codes") }
-            .apply { allowCoreThreadTimeOut(true) }
         @Volatile private var last: String? = null
         @Volatile private var lastAt = 0L
 
@@ -98,7 +70,7 @@ class CodeListener : NotificationListenerService() {
          * background services, an access just given): without it no code is caught. Cheap when it already runs.
          */
         fun wake(ctx: Context) {
-            if (connected || !Prefs(ctx).codes || !allowed(ctx)) return
+            if (!Prefs(ctx).codes || !allowed(ctx) || connected) return
             runCatching { requestRebind(ComponentName(ctx, CodeListener::class.java)) }
         }
 
@@ -126,7 +98,8 @@ object CodeFinder {
 
     fun find(text: String): String? {
         if (text.isBlank()) return null
-        var words: List<Int>? = null
+        val words = word.findAll(text).map { it.range.first }.toList()
+        if (words.isEmpty()) return null
         var best: String? = null
         var bestScore = Int.MAX_VALUE
         for (m in number.findAll(text)) {
@@ -135,10 +108,7 @@ object CodeFinder {
             if (digits.length < 4 || digits.length > 8) continue
             // a year alone (2026) is not a code
             if (digits.length == 4 && raw == digits && digits.toInt() in 1900..2099) continue
-            // the words are looked for only once there is such a number: most notifications have none
-            val said = words ?: word.findAll(text).map { it.range.first }.toList().also { words = it }
-            if (said.isEmpty()) return null
-            val distance = said.minOf { kotlin.math.abs(it - m.range.first) }
+            val distance = words.minOf { kotlin.math.abs(it - m.range.first) }
             // six digits is what most services send: preferred when two candidates are as close
             val score = distance + if (digits.length == 6) 0 else 15
             if (score < bestScore) { bestScore = score; best = if (raw.contains('-') && raw.first().isLetter()) raw else digits }
