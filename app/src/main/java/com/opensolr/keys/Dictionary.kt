@@ -9,31 +9,81 @@ import kotlin.math.ln
 /** Offline word and word-pair tables; corrections are chosen by the words around them. */
 object Dictionary {
     /**
-     * Compact tables: every word once, in sorted arrays, so six hundred thousand forms fit in tens of MB.
-     * An id is a word's index in [words]; a family (the same letters without diacritics) is a range of [members].
+     * Compact tables: every word once, in one block of bytes (UTF-8), so six hundred thousand forms are a dozen arrays and no objects.
+     * Text e is bytes[at[e] until at[e + 1]]: first the words, sorted (an id is a word's place among them), then the forms
+     * without diacritics that are no words. A family (the same letters without diacritics) is a range of [members].
      */
     private class Model(
-        val words: Array<String>,
+        val bytes: ByteArray,
+        val at: IntArray,
         val freq: IntArray,
         /** Sorted; each entry is (id1 << 44) | (id2 << 24) | count (ids up to a million, counts up to 16M), so one primitive sort does it all. */
         val bi: LongArray,
-        /** Every distinct form without diacritics, sorted; the family of plainKeys[k] is members[plainStart[k] until plainStart[k+1]], by count. */
-        val plainKeys: Array<String>,
+        /** The text of every distinct form without diacritics, in order; the family of form k is members[plainStart[k] until plainStart[k+1]], by count. */
+        val forms: IntArray,
         val plainStart: IntArray,
         val members: IntArray,
         val plainFreq: IntArray
     ) {
         /** The forms common enough for the far search, in their order: all it has to walk. */
-        val common: IntArray = plainFreq.indices.filter { plainFreq[it] >= FAR_MIN_FREQ && plainKeys[it].isNotEmpty() }.toIntArray()
+        val common: IntArray = plainFreq.indices.filter { plainFreq[it] >= FAR_MIN_FREQ && length(forms[it]) > 0 }.toIntArray()
         /** How likely each next letter is after every beginning of one and of two letters (null: no word goes on), see [lettersOfShort]. */
-        val letters: Array<FloatArray?> = lettersOfShort(plainKeys, plainFreq)
-        fun idOf(word: String): Int { val i = words.binarySearch(word); return if (i >= 0) i else -1 }
-        fun formOf(plain: String): Int { val k = plainKeys.binarySearch(plain); return if (k >= 0) k else -1 }
+        val letters: Array<FloatArray?> = lettersOfShort(this)
+
+        /** Where the forms with each three first letters begin, aaa to zzz: a form is looked for among those alone. */
+        private val starts: IntArray = IntArray(26 * 26 * 26 + 1).also { s ->
+            var t = 0
+            for (k in forms.indices) { val x = three(bytes, at[forms[k]], length(forms[k])); while (t <= x) s[t++] = k }
+            while (t < s.size) s[t++] = forms.size
+        }
+        /** The number of the three letters a..z a text begins with, or -1. */
+        private fun three(b: ByteArray, i: Int, len: Int): Int {
+            if (len < 3) return -1
+            val x = b[i] - A; val y = b[i + 1] - A; val z = b[i + 2] - A
+            return if (x in 0..25 && y in 0..25 && z in 0..25) (x * 26 + y) * 26 + z else -1
+        }
+
+        fun length(text: Int) = at[text + 1] - at[text]
+        fun word(id: Int) = String(bytes, at[id], length(id), Charsets.UTF_8)
+
+        /** Text [e] against [key], as far as [key] goes: 0 when the text begins with it. */
+        private fun compare(e: Int, key: ByteArray) = compare(bytes, at[e], minOf(length(e), key.size), key, 0, key.size)
+        fun idOf(word: String): Int {
+            val key = word.toByteArray()
+            var lo = 0; var hi = freq.size
+            while (lo < hi) { val mid = (lo + hi) ushr 1; if (compare(mid, key) < 0) lo = mid + 1 else hi = mid }
+            return if (lo < freq.size && length(lo) == key.size && compare(lo, key) == 0) lo else -1
+        }
+        /** The first form that begins with [key] or comes after it; [past]: the first one after all that begin with it. */
+        fun firstForm(key: ByteArray, past: Boolean = false): Int {
+            val t = three(key, 0, key.size)
+            var lo = if (t < 0) 0 else starts[t]; var hi = if (t < 0) forms.size else starts[t + 1]
+            while (lo < hi) { val mid = (lo + hi) ushr 1; val c = compare(forms[mid], key); if (c < 0 || past && c == 0) lo = mid + 1 else hi = mid }
+            return lo
+        }
+        fun formOf(plain: String): Int {
+            val key = plain.toByteArray()
+            val k = firstForm(key)
+            return if (k < forms.size && length(forms[k]) == key.size && compare(forms[k], key) == 0) k else -1
+        }
         fun contains(word: String) = idOf(word) >= 0
         fun family(plain: String): List<String> {
-            val k = plainKeys.binarySearch(plain)
+            val k = formOf(plain)
             if (k < 0) return emptyList()
-            return (plainStart[k] until plainStart[k + 1]).map { words[members[it]] }
+            return (plainStart[k] until plainStart[k + 1]).map { word(members[it]) }
+        }
+        /** The letters of text [e] in [into]; how many there are. */
+        fun read(e: Int, into: CharArray): Int {
+            var i = at[e]; var n = 0
+            while (i < at[e + 1]) {
+                val b = bytes[i].toInt()
+                into[n++] = when {
+                    b >= 0 -> { i++; b }
+                    b and 0x20 == 0 -> { i += 2; (b and 0x1f shl 6) or (bytes[i - 1].toInt() and 0x3f) }
+                    else -> { i += 3; (b and 0x0f shl 12) or (bytes[i - 2].toInt() and 0x3f shl 6) or (bytes[i - 1].toInt() and 0x3f) }
+                }.toChar()
+            }
+            return n
         }
     }
 
@@ -121,8 +171,46 @@ object Dictionary {
         Thread { load(langs) { app.assets.open(it).readBytes() } }.start()
     }
 
+    /** [n] bytes of [a] from [i] against [m] bytes of [b] from [j]: the order the tables are packed in. */
+    private fun compare(a: ByteArray, i: Int, n: Int, b: ByteArray, j: Int, m: Int): Int {
+        for (x in 0 until minOf(n, m)) {
+            val p = a[i + x]; val q = b[j + x]
+            if (p != q) return (p.toInt() and 0xff) - (q.toInt() and 0xff)
+        }
+        return n - m
+    }
+
+    /** A sorted list of texts inside a block of bytes: where each begins, its length in the byte before it. */
+    private class Texts(val bytes: ByteArray, val at: IntArray) {
+        fun length(i: Int) = bytes[at[i] - 1].toInt() and 0xff
+        fun compare(i: Int, other: Texts, j: Int) = compare(bytes, at[i], length(i), other.bytes, other.at[j], other.length(j))
+    }
+
+    private fun texts(sorted: Array<String>): Texts {
+        val out = java.io.ByteArrayOutputStream()
+        val at = IntArray(sorted.size)
+        for ((i, w) in sorted.withIndex()) { val b = w.toByteArray(); out.write(b.size); at[i] = out.size(); out.write(b) }
+        return Texts(out.toByteArray(), at)
+    }
+
+    /** The block of [Model.bytes] while it is filled: text e is bytes[at[e] until at[e + 1]]. */
+    private class Block(size: Int, count: Int) {
+        var bytes = ByteArray(size)
+        var at = IntArray(count + 1)
+        var n = 0
+        fun add(from: Texts, i: Int): Int {
+            val len = from.length(i); val start = at[n]
+            if (start + len > bytes.size) bytes = bytes.copyOf(bytes.size + bytes.size / 8 + len)
+            if (n + 1 == at.size) at = at.copyOf(at.size + at.size / 8 + 1)
+            System.arraycopy(from.bytes, from.at[i], bytes, start, len)
+            at[++n] = start + len
+            return n - 1
+        }
+        fun compare(e: Int, other: Texts, j: Int) = compare(bytes, at[e], at[e + 1] - at[e], other.bytes, other.at[j], other.length(j))
+    }
+
     /** One language's tables as packed ahead of time (tools/dict/pack.py): sorted, ready to be merged. */
-    private class Lex(val words: Array<String>, val freq: IntArray, val plainKeys: Array<String>, val plainOf: IntArray, val pairs: LongArray)
+    private class Lex(val words: Texts, val freq: IntArray, val forms: Texts, val plainOf: IntArray, val pairs: LongArray)
 
     private const val LEX_MAGIC = 0x3158454C
 
@@ -130,37 +218,35 @@ object Dictionary {
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         require(b.int == LEX_MAGIC)
         val n = b.int
-        val words = Array(n) { readString(b, bytes) }
-        val freq = IntArray(n) { b.int }
+        fun text(len: Int): Int { val at = b.position(); b.position(at + len); return at }
+        fun ints(n: Int): IntArray { val v = IntArray(n); b.asIntBuffer().get(v); b.position(b.position() + 4 * n); return v }
+        val words = IntArray(n) { text(b.get().toInt() and 0xff) }
+        val freq = ints(n)
         val p = b.int
-        // a form spelled like a word is that word's own string
-        val plainKeys = Array(p) { val len = b.get().toInt() and 0xff; if (len == 0) words[b.int] else readString(b, bytes, len) }
-        val plainOf = IntArray(n) { b.int }
-        val m = b.int
-        val pairs = LongArray(m) { b.long }
-        return Lex(words, freq, plainKeys, plainOf, pairs)
+        // a form spelled like a word is that word's own text
+        val forms = IntArray(p) { val len = b.get().toInt() and 0xff; if (len == 0) words[b.int] else text(len) }
+        val plainOf = ints(n)
+        val pairs = LongArray(b.int)
+        b.asLongBuffer().get(pairs)
+        return Lex(Texts(bytes, words), freq, Texts(bytes, forms), plainOf, pairs)
     }
 
-    private fun readString(b: ByteBuffer, bytes: ByteArray, known: Int = -1): String {
-        val len = if (known >= 0) known else b.get().toInt() and 0xff
-        val s = String(bytes, b.position(), len, Charsets.UTF_8)
-        b.position(b.position() + len)
-        return s
-    }
-
-    /** Sorted lists merged into one sorted list of distinct entries; [maps] gets, for each list, where its entries went. */
-    private fun mergeSorted(lists: List<Array<String>>, maps: List<IntArray>): Array<String> {
-        val out = ArrayList<String>(lists.sumOf { it.size })
+    /** Sorted lists read as one sorted list of distinct texts, each handed to [take]; [maps] gets, for each list, where its texts went. */
+    private inline fun mergeSorted(lists: List<Texts>, maps: List<IntArray>, take: (Texts, Int) -> Unit): Int {
         val at = IntArray(lists.size)
+        var n = 0
         while (true) {
-            var min: String? = null
-            for (s in lists.indices) if (at[s] < lists[s].size) { val w = lists[s][at[s]]; if (min == null || w < min) min = w }
-            if (min == null) break
-            val id = out.size
-            out.add(min)
-            for (s in lists.indices) if (at[s] < lists[s].size && lists[s][at[s]] == min) { maps[s][at[s]] = id; at[s]++ }
+            // the smallest text at the head of the lists, and which lists have it
+            var min = -1; var having = 0
+            for (s in lists.indices) if (at[s] < lists[s].at.size) {
+                val c = if (min < 0) -1 else lists[s].compare(at[s], lists[min], at[min])
+                if (c < 0) { min = s; having = 1 shl s } else if (c == 0) having = having or (1 shl s)
+            }
+            if (min < 0) return n
+            take(lists[min], at[min])
+            for (s in lists.indices) if (having and (1 shl s) != 0) { maps[s][at[s]] = n; at[s]++ }
+            n++
         }
-        return out.toTypedArray()
     }
 
     /** Two sorted pair tables as one, a pair both have once with its counts added. */
@@ -186,10 +272,10 @@ object Dictionary {
                 try { String(open("words_$lang.txt"), Charsets.UTF_8).lineSequence().filter { it.isNotEmpty() }.toList() } catch (_: Exception) { emptyList() }
             }.distinct().sorted().toTypedArray()
             val prot = Fun.PROTECTED.sorted().toTypedArray()
-            val lists = lexes.map { it.words } + listOf(extra, prot)
-            val maps = lists.map { IntArray(it.size) }
-            val words = mergeSorted(lists, maps)
-            val n = words.size
+            val lists = lexes.map { it.words } + listOf(texts(extra), texts(prot))
+            val maps = lists.map { IntArray(it.at.size) }
+            val block = Block(lists.sumOf { l -> l.at.indices.sumOf { l.length(it) } }, lists.sumOf { it.at.size })
+            val n = mergeSorted(lists, maps) { from, i -> block.add(from, i) }
             // counts of a word in both languages are added
             val freq = IntArray(n)
             for ((k, lex) in lexes.withIndex()) { val map = maps[k]; for (i in lex.freq.indices) freq[map[i]] += lex.freq[i] }
@@ -199,15 +285,21 @@ object Dictionary {
             // the forms without diacritics, merged the same way; each word gets its form's merged index
             val extraPlain = extra.map { strip(it) }.distinct().sorted().toTypedArray()
             val protPlain = prot.map { strip(it) }.distinct().sorted().toTypedArray()
-            val plainLists = lexes.map { it.plainKeys } + listOf(extraPlain, protPlain)
-            val plainMaps = plainLists.map { IntArray(it.size) }
-            val plainKeys = mergeSorted(plainLists, plainMaps)
+            val plainLists = lexes.map { it.forms } + listOf(texts(extraPlain), texts(protPlain))
+            val plainMaps = plainLists.map { IntArray(it.at.size) }
+            val forms = IntArray(plainLists.sumOf { it.at.size })
+            // a form that is a word too is that word's text: both come in order, so one walk over the words finds it
+            var w = 0; var k = 0
+            val p = mergeSorted(plainLists, plainMaps) { from, i ->
+                var c = 1
+                while (w < n) { c = block.compare(w, from, i); if (c >= 0) break; w++ }
+                forms[k++] = if (w < n && c == 0) w else block.add(from, i)
+            }
             val plainOf = IntArray(n)
             for ((k, lex) in lexes.withIndex()) { val map = maps[k]; val pm = plainMaps[k]; for (i in lex.plainOf.indices) plainOf[map[i]] = pm[lex.plainOf[i]] }
             for (i in extra.indices) plainOf[maps[lexes.size][i]] = plainMaps[lexes.size][extraPlain.binarySearch(strip(extra[i]))]
             for (i in prot.indices) plainOf[maps[lexes.size + 1][i]] = plainMaps[lexes.size + 1][protPlain.binarySearch(strip(prot[i]))]
             // families: ids grouped by their form without diacritics, each family by count (ties in sorted order)
-            val p = plainKeys.size
             val starts = IntArray(p + 1)
             for (g in 0 until n) starts[plainOf[g] + 1]++
             for (k in 0 until p) starts[k + 1] += starts[k]
@@ -242,13 +334,15 @@ object Dictionary {
                 val signed = if (neg <= 0) mine else mine.copyOfRange(neg, mine.size) + mine.copyOfRange(0, neg)
                 pairsTable = if (pairsTable.isEmpty()) signed else mergePairs(pairsTable, signed)
             }
-            model = Model(words, freq, pairsTable, plainKeys, starts, members, plainFreq)
+            model = Model(block.bytes.copyOf(block.at[block.n]), block.at.copyOf(block.n + 1), freq, pairsTable, forms.copyOf(p), starts, members, plainFreq)
             loadedLangs = langs
             // answers kept from the old tables are dropped: each memo holds the tables it came from
             chosen = null; completed = null
             loading = false
         }
     }
+
+    private const val A = 'a'.code.toByte()
 
     private val marks = Regex("\\p{M}+")
 
@@ -282,18 +376,18 @@ object Dictionary {
      * The answers of [lettersFor] for the beginnings with the most words under them, a..z then aa..zz, all worked out in
      * one pass over the forms while the tables are loaded: no key waits for such a scan.
      */
-    private fun lettersOfShort(forms: Array<String>, freq: IntArray): Array<FloatArray?> {
+    private fun lettersOfShort(m: Model): Array<FloatArray?> {
         val out = arrayOfNulls<FloatArray>(26 + 26 * 26)
         val total = DoubleArray(out.size)
         fun add(at: Int, c: Int, f: Float) { (out[at] ?: FloatArray(26).also { out[at] = it })[c] += f; total[at] += f }
-        for (k in forms.indices) {
-            val w = forms[k]
-            if (w.length < 2) continue
-            val a = w[0] - 'a'; val b = w[1] - 'a'
+        for (k in m.forms.indices) {
+            val from = m.at[m.forms[k]]; val len = m.length(m.forms[k])
+            if (len < 2) continue
+            val a = m.bytes[from] - A; val b = m.bytes[from + 1] - A
             if (a !in 0..25 || b !in 0..25) continue
-            val f = freq[k].toFloat()
+            val f = m.plainFreq[k].toFloat()
             add(a, b, f)
-            val c = if (w.length > 2) w[2] - 'a' else -1
+            val c = if (len > 2) m.bytes[from + 2] - A else -1
             if (c in 0..25) add(26 + a * 26 + b, c, f)
         }
         for (at in out.indices) { val v = out[at] ?: continue; if (total[at] <= 0.0) out[at] = null else for (j in 0 until 26) v[j] = (v[j] / total[at]).toFloat() }
@@ -301,18 +395,15 @@ object Dictionary {
     }
 
     private fun lettersFor(m: Model, pre: String): FloatArray? {
-        var lo = 0; var hi = m.plainKeys.size
-        while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[mid] < pre) lo = mid + 1 else hi = mid }
+        val key = pre.toByteArray()
         val out = FloatArray(26)
         var total = 0.0
-        var i = lo
-        while (i < m.plainKeys.size && m.plainKeys[i].startsWith(pre)) {
-            val w = m.plainKeys[i]
-            if (w.length > pre.length) {
-                val c = w[pre.length]
-                if (c in 'a'..'z') { val f = m.plainFreq[i].toFloat(); out[c - 'a'] += f; total += f }
+        for (k in m.firstForm(key) until m.firstForm(key, past = true)) {
+            val e = m.forms[k]
+            if (m.length(e) > key.size) {
+                val c = m.bytes[m.at[e] + key.size] - A
+                if (c in 0..25) { val f = m.plainFreq[k].toFloat(); out[c] += f; total += f }
             }
-            i++
         }
         if (total <= 0.0) return null
         for (j in 0 until 26) out[j] = (out[j] / total).toFloat()
@@ -486,7 +577,7 @@ object Dictionary {
         for (x in m.plainStart[form] until m.plainStart[form + 1]) {
             val id = m.members[x]
             if (shortOnly && m.freq[id] < SHORT_TYPO_FREQ) continue
-            val f = m.words[id]
+            val f = m.word(id)
             val old = out[f]
             if (old == null) out[f] = Slip(id, cost) else if (cost < old.cost) old.cost = cost
         }
@@ -539,7 +630,7 @@ object Dictionary {
             val ctx = ln(1.0 + minOf(bigram(m, p, wa), pair))
             val uni = if (replaced) UNI_WEIGHT * ln(1.0 + pair) else UNI_WEIGHT * ln(1.0 + minOf(fa, fb)) + SPLIT_PAIR_WEIGHT * ln(1.0 + pair)
             val s = ctx + uni - COST_SPLIT - (if (letter) SPLIT_LETTER_COST else 0.0)
-            if (s > bestScore) { bestScore = s; best = m.words[wa] + " " + m.words[wb] }
+            if (s > bestScore) { bestScore = s; best = m.word(wa) + " " + m.word(wb) }
         }
         for (i in 1..w.length - 1) consider(w.substring(0, i), w.substring(i))
         if (best == null) for (i in 2..w.length - 3) if (w[i] in "cvbnm") consider(w.substring(0, i), w.substring(i + 1), true)
@@ -553,14 +644,14 @@ object Dictionary {
     private fun far(m: Model, w: String, out: HashMap<String, Slip>) {
         val first = w[0]
         var lo = 0; var hi = m.common.size
-        while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[m.common[mid]][0] < first) lo = mid + 1 else hi = mid }
+        val c = CharArray(MAX_TEXT)
+        while (lo < hi) { val mid = (lo + hi) ushr 1; m.read(m.forms[m.common[mid]], c); if (c[0] < first) lo = mid + 1 else hi = mid }
         val n = w.length
         var prev2 = DoubleArray(n + 4); var prev = DoubleArray(n + 4); var cur = DoubleArray(n + 4)
         for (at in lo until m.common.size) {
             val k = m.common[at]
-            val c = m.plainKeys[k]
+            val len = m.read(m.forms[k], c)
             if (c[0] != first) break
-            val len = c.length
             if (len >= n - 2 && len <= n + 2) {
                 // rows run over the typed letters, columns over the candidate's
                 for (j in 0..len) prev[j] = j * COST_MISSING
@@ -632,10 +723,10 @@ object Dictionary {
             // the commonest spelling of the family that continues what was typed, diacritics included
             var id = -1
             for (x in m.plainStart[fam] until m.plainStart[fam + 1]) {
-                if (lw == pre || m.words[m.members[x]].startsWith(lw)) { id = m.members[x]; break }
+                if (lw == pre || m.word(m.members[x]).startsWith(lw)) { id = m.members[x]; break }
             }
             if (id < 0) continue
-            val c = m.words[id]
+            val c = m.word(id)
             if (Fun.protectedWord(c) && !Fun.protectedWord(lw)) continue
             scored.add(c to (ln(1.0 + bigram(m, p, id)) + COMPLETE_UNI_WEIGHT * ln(1.0 + m.freq[id])))
         }
@@ -647,23 +738,22 @@ object Dictionary {
 
     /** The commonest families with this prefix, most common first: one pass over the words sharing it, found by a binary search. */
     private fun topFamilies(m: Model, pre: String): IntArray {
-        var lo = 0; var hi = m.plainKeys.size
-        while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[mid] < pre) lo = mid + 1 else hi = mid }
+        val key = pre.toByteArray()
         val top = IntArray(POOL); var size = 0
-        var k = lo
-        while (k < m.plainKeys.size && m.plainKeys[k].startsWith(pre)) {
+        for (k in m.firstForm(key) until m.firstForm(key, past = true)) {
             val f = m.plainFreq[k]
-            if (m.plainKeys[k].length > pre.length && f >= MIN_FIX_FREQ && (size < POOL || f > m.plainFreq[top[size - 1]])) {
+            if (f >= MIN_FIX_FREQ && (size < POOL || f > m.plainFreq[top[size - 1]]) && m.length(m.forms[k]) > key.size) {
                 var at = if (size < POOL) size++ else size - 1
                 while (at > 0 && m.plainFreq[top[at - 1]] < f) { top[at] = top[at - 1]; at-- }
                 top[at] = k
             }
-            k++
         }
         return top.copyOf(size)
     }
 
     private const val POOL = 24
+    /** The most bytes one text takes: its length is packed in one byte. */
+    private const val MAX_TEXT = 255
     private const val COMPLETE_UNI_WEIGHT = 0.5
 
     fun recase(typed: String, word: String): String = when {
