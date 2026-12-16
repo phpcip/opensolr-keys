@@ -25,6 +25,8 @@ object Dictionary {
     ) {
         /** The forms common enough for the far search, in their order: all it has to walk. */
         val common: IntArray = plainFreq.indices.filter { plainFreq[it] >= FAR_MIN_FREQ && plainKeys[it].isNotEmpty() }.toIntArray()
+        /** How likely each next letter is after every beginning of one and of two letters (null: no word goes on), see [lettersOfShort]. */
+        val letters: Array<FloatArray?> = lettersOfShort(plainKeys, plainFreq)
         fun idOf(word: String): Int { val i = words.binarySearch(word); return if (i >= 0) i else -1 }
         fun formOf(plain: String): Int { val k = plainKeys.binarySearch(plain); return if (k >= 0) k else -1 }
         fun contains(word: String) = idOf(word) >= 0
@@ -265,6 +267,7 @@ object Dictionary {
         val m = model ?: return null
         val pre = strip(prefix.lowercase())
         if (pre.isEmpty() || pre.any { it !in 'a'..'z' }) return null
+        if (pre.length <= 2) return m.letters[if (pre.length == 1) pre[0] - 'a' else 26 + (pre[0] - 'a') * 26 + (pre[1] - 'a')]
         val known = synchronized(lettersOf) {
             if (lettersModel !== m) { lettersOf.clear(); lettersModel = m }
             lettersOf[pre]
@@ -273,6 +276,28 @@ object Dictionary {
         val v = lettersFor(m, pre)
         synchronized(lettersOf) { if (lettersModel === m) lettersOf[pre] = v ?: NONE }
         return v
+    }
+
+    /**
+     * The answers of [lettersFor] for the beginnings with the most words under them, a..z then aa..zz, all worked out in
+     * one pass over the forms while the tables are loaded: no key waits for such a scan.
+     */
+    private fun lettersOfShort(forms: Array<String>, freq: IntArray): Array<FloatArray?> {
+        val out = arrayOfNulls<FloatArray>(26 + 26 * 26)
+        val total = DoubleArray(out.size)
+        fun add(at: Int, c: Int, f: Float) { (out[at] ?: FloatArray(26).also { out[at] = it })[c] += f; total[at] += f }
+        for (k in forms.indices) {
+            val w = forms[k]
+            if (w.length < 2) continue
+            val a = w[0] - 'a'; val b = w[1] - 'a'
+            if (a !in 0..25 || b !in 0..25) continue
+            val f = freq[k].toFloat()
+            add(a, b, f)
+            val c = if (w.length > 2) w[2] - 'a' else -1
+            if (c in 0..25) add(26 + a * 26 + b, c, f)
+        }
+        for (at in out.indices) { val v = out[at] ?: continue; if (total[at] <= 0.0) out[at] = null else for (j in 0 until 26) v[j] = (v[j] / total[at]).toFloat() }
+        return out
     }
 
     private fun lettersFor(m: Model, pre: String): FloatArray? {
