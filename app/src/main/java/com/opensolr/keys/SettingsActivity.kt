@@ -104,6 +104,7 @@ class SettingsActivity : Activity() {
         findViewById<Switch>(R.id.codes).setOnCheckedChangeListener { sw, on ->
             if (binding) return@setOnCheckedChangeListener
             prefs.codes = on
+            if (on) CodeListener.wake(this)
             if (on && !CodeListener.allowed(this)) Outside.start(this, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         findViewById<Switch>(R.id.codes_fill).setOnCheckedChangeListener { _, on -> if (!binding) prefs.codesFill = on }
@@ -113,7 +114,6 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // back from the phone's settings: the switch shows whether codes are really caught
-        CodeListener.wake(this)
         bindValues()
     }
 
@@ -193,6 +193,8 @@ class SettingsActivity : Activity() {
 
     /** Every control shows what is saved; only the user's own touches write back. */
     private fun bindValues() {
+        // codes may have been turned on by a restore or an import too
+        CodeListener.wake(this)
         binding = true
         val langs = prefs.langs
         findViewById<CheckBox>(R.id.lang_en).isChecked = "en" in langs
