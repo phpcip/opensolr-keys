@@ -23,8 +23,10 @@ object Dictionary {
         val members: IntArray,
         val plainFreq: IntArray
     ) {
+        /** The forms common enough for the far search, in their order: all it has to walk. */
+        val common: IntArray = plainFreq.indices.filter { plainFreq[it] >= FAR_MIN_FREQ && plainKeys[it].isNotEmpty() }.toIntArray()
         fun idOf(word: String): Int { val i = words.binarySearch(word); return if (i >= 0) i else -1 }
-        fun freqOf(word: String): Int { val i = idOf(word); return if (i >= 0) freq[i] else 0 }
+        fun formOf(plain: String): Int { val k = plainKeys.binarySearch(plain); return if (k >= 0) k else -1 }
         fun contains(word: String) = idOf(word) >= 0
         fun family(plain: String): List<String> {
             val k = plainKeys.binarySearch(plain)
@@ -301,10 +303,9 @@ object Dictionary {
         return m.contains(lw) || m.family(strip(lw)).isNotEmpty()
     }
 
-    private fun bigram(m: Model, a: String?, b: String?): Int {
-        if (a == null || b == null) return 0
-        val i1 = m.idOf(a); if (i1 < 0) return 0
-        val i2 = m.idOf(b); if (i2 < 0) return 0
+    /** How often the words with these ids were seen side by side; 0 when one of them is no word (-1). */
+    private fun bigram(m: Model, i1: Int, i2: Int): Int {
+        if (i1 < 0 || i2 < 0) return 0
         val key = (i1.toLong() shl 44) or (i2.toLong() shl 24)
         var lo = 0; var hi = m.bi.size - 1
         while (lo <= hi) {
@@ -319,8 +320,8 @@ object Dictionary {
         return 0
     }
 
-    private fun score(m: Model, prev: String?, c: String, next: String?): Double =
-        ln(1.0 + bigram(m, prev, c)) + ln(1.0 + bigram(m, c, next)) + UNI_WEIGHT * ln(1.0 + m.freqOf(c))
+    private fun score(m: Model, prev: Int, c: Int, next: Int): Double =
+        ln(1.0 + bigram(m, prev, c)) + ln(1.0 + bigram(m, c, next)) + UNI_WEIGHT * ln(1.0 + if (c >= 0) m.freq[c] else 0)
 
     /** The other readings of a known word: the same letters with other diacritics, and the words it is often swapped with. */
     private fun candidates(m: Model, lw: String): List<String> {
@@ -375,43 +376,45 @@ object Dictionary {
         // a known word typed with its diacritics is what was meant; an unknown one may still hide a slip (mâncarw)
         if (!revising && lw != strip(lw) && m.contains(lw)) return null
         if ("en" in loadedLangs) contractions[lw]?.let { return recase(typed, it) }
-        val p = prev?.lowercase(); val n = next?.let { canonical(it) }
+        // the words around it, looked up once for every candidate
+        val p = prev?.let { m.idOf(it.lowercase()) } ?: -1; val n = next?.let { m.idOf(canonical(it)) } ?: -1
         val plain = strip(lw)
-        if (m.contains(lw)) {
+        val known = m.idOf(lw)
+        if (known >= 0) {
             var best: String? = null; var bestScore = Double.NEGATIVE_INFINITY
             for (c in candidates(m, lw)) {
-                val s = score(m, p, c, n)
+                val s = score(m, p, m.idOf(c), n)
                 if (s > bestScore) { bestScore = s; best = c }
             }
             if (best != null) {
                 val margin = when {
                     revising -> MARGIN_REVISE
                     strip(best) == plain -> MARGIN_DIACRITICS
-                    p == null && n == null -> MARGIN_ALONE
+                    prev == null && next == null -> MARGIN_ALONE
                     else -> MARGIN_CONTEXT
                 }
-                if (bestScore - score(m, p, lw, n) > margin) return recase(typed, best)
+                if (bestScore - score(m, p, known, n) > margin) return recase(typed, best)
             }
-            val own = m.freqOf(lw)
+            val own = m.freq[known]
             if (revising || own >= RARE_FREQ || lw != plain || plain.length < 4) return null
-            val costs = HashMap<String, Double>()
+            val costs = HashMap<String, Slip>()
             edits(m, plain, costs, false)
             if (plain.length >= FAR_MIN_LENGTH) far(m, plain, costs)
             val floor = own * RARE_RATIO
-            val fix = best(m, costs.filter { it.value <= RARE_MAX_COST && m.freqOf(it.key) >= floor }, p, n, MIN_FIX_FREQ)
+            val fix = best(m, costs.filter { it.value.cost <= RARE_MAX_COST && m.freq[it.value.id] >= floor }, p, n, MIN_FIX_FREQ)
             return (fix?.first ?: split(m, plain, p)?.first)?.let { recase(typed, it) }
         }
         // letters held down on purpose (nuuuu, hahaha) stay as typed
         if (stretched(plain)) return null
         // an unknown word: its diacritics, then one slip of the finger, two words typed as one, two slips
-        val costs = HashMap<String, Double>()
-        for (f in m.family(plain)) costs[f] = 0.0
+        val costs = HashMap<String, Slip>()
+        keep(m, plain, 0.0, false, costs)
         if (plain.length >= 3) edits(m, plain, costs, plain.length < 4)
         if (lw != plain) {
             // typed with diacritics: only a longer word, only a likely slip, and the fix keeps its diacritics
             if (plain.length < MARKED_MIN_LENGTH) return null
             val marks = lw.count { it.code > 0x7f }
-            val fix = best(m, costs.filter { it.value in 0.01..MARKED_MAX_COST && it.key.count { c -> c.code > 0x7f } >= marks }, p, n, MIN_FIX_FREQ)
+            val fix = best(m, costs.filter { it.value.cost in 0.01..MARKED_MAX_COST && it.key.count { c -> c.code > 0x7f } >= marks }, p, n, MIN_FIX_FREQ)
             return fix?.let { recase(typed, it.first) }
         }
         val one = best(m, costs, p, n, MIN_FIX_FREQ)
@@ -435,22 +438,32 @@ object Dictionary {
         return laughter.matches(w)
     }
 
-    private fun best(m: Model, costs: Map<String, Double>, p: String?, n: String?, minFreq: Int): Pair<String, Double>? {
+    /** A word a slip away from what was typed: its id and the cost of the slip. */
+    private class Slip(val id: Int, var cost: Double)
+
+    private fun best(m: Model, costs: Map<String, Slip>, p: Int, n: Int, minFreq: Int): Pair<String, Double>? {
         var best: String? = null; var bestScore = Double.NEGATIVE_INFINITY
-        for ((c, cost) in costs) {
-            if (m.freqOf(c) < minFreq) continue
-            val s = score(m, p, c, n) - cost
+        for ((c, slip) in costs) {
+            if (m.freq[slip.id] < minFreq) continue
+            val s = score(m, p, slip.id, n) - slip.cost
             if (s > bestScore) { bestScore = s; best = c }
         }
         return best?.let { it to bestScore }
     }
 
-    private fun keep(m: Model, plain: String, cost: Double, shortOnly: Boolean, out: HashMap<String, Double>) {
+    private fun keep(m: Model, plain: String, cost: Double, shortOnly: Boolean, out: HashMap<String, Slip>) {
         if (shortOnly && cost > SHORT_MAX_COST) return
-        for (f in m.family(plain)) {
-            if (shortOnly && m.freqOf(f) < SHORT_TYPO_FREQ) continue
+        val k = m.formOf(plain)
+        if (k >= 0) keep(m, k, cost, shortOnly, out)
+    }
+
+    private fun keep(m: Model, form: Int, cost: Double, shortOnly: Boolean, out: HashMap<String, Slip>) {
+        for (x in m.plainStart[form] until m.plainStart[form + 1]) {
+            val id = m.members[x]
+            if (shortOnly && m.freq[id] < SHORT_TYPO_FREQ) continue
+            val f = m.words[id]
             val old = out[f]
-            if (old == null || cost < old) out[f] = cost
+            if (old == null) out[f] = Slip(id, cost) else if (cost < old.cost) old.cost = cost
         }
     }
 
@@ -458,7 +471,7 @@ object Dictionary {
      * The words one slip away from [w] (letters without diacritics, so mancarw reaches mâncare as well as mancare), each with
      * the cost of its slip: a neighbouring key is a likelier mistake than a far one. Typos of three letters reach only the commonest words.
      */
-    private fun edits(m: Model, w: String, out: HashMap<String, Double>, shortOnly: Boolean) {
+    private fun edits(m: Model, w: String, out: HashMap<String, Slip>, shortOnly: Boolean) {
         val n = w.length
         for (i in 0 until n) {
             val doubled = (i > 0 && w[i - 1] == w[i]) || (i < n - 1 && w[i + 1] == w[i])
@@ -477,19 +490,21 @@ object Dictionary {
     }
 
     /** Two common words typed as one, with the space missed or a bottom-row key hit instead of it; scored like a one-word fix. */
-    private fun split(m: Model, w: String, p: String?): Pair<String, Double>? {
+    private fun split(m: Model, w: String, p: Int): Pair<String, Double>? {
         if (w.length < 4) return null
         var best: String? = null; var bestScore = Double.NEGATIVE_INFINITY
         fun consider(a: String, b: String, replaced: Boolean = false) {
             if (a == b) return
             // each half in the spelling the two are most often seen together in (in the, not în the)
-            var wa = ""; var wb = ""; var pair = -1
-            for (ca in m.family(a)) for (cb in m.family(b)) {
-                val c = bigram(m, ca, cb)
-                if (c > pair) { pair = c; wa = ca; wb = cb }
+            val ka = m.formOf(a); if (ka < 0) return
+            val kb = m.formOf(b); if (kb < 0) return
+            var wa = -1; var wb = -1; var pair = -1
+            for (x in m.plainStart[ka] until m.plainStart[ka + 1]) for (y in m.plainStart[kb] until m.plainStart[kb + 1]) {
+                val c = bigram(m, m.members[x], m.members[y])
+                if (c > pair) { pair = c; wa = m.members[x]; wb = m.members[y] }
             }
             if (pair < 0) return
-            val fa = m.freqOf(wa); val fb = m.freqOf(wb)
+            val fa = m.freq[wa]; val fb = m.freq[wb]
             val letter = a.length < 2 || b.length < 2
             if (fa < SPLIT_MIN_FREQ || fb < SPLIT_MIN_FREQ) return
             if (letter && (if (a.length < 2) fa else fb) < SPLIT_LETTER_FREQ) return
@@ -499,7 +514,7 @@ object Dictionary {
             val ctx = ln(1.0 + minOf(bigram(m, p, wa), pair))
             val uni = if (replaced) UNI_WEIGHT * ln(1.0 + pair) else UNI_WEIGHT * ln(1.0 + minOf(fa, fb)) + SPLIT_PAIR_WEIGHT * ln(1.0 + pair)
             val s = ctx + uni - COST_SPLIT - (if (letter) SPLIT_LETTER_COST else 0.0)
-            if (s > bestScore) { bestScore = s; best = "$wa $wb" }
+            if (s > bestScore) { bestScore = s; best = m.words[wa] + " " + m.words[wb] }
         }
         for (i in 1..w.length - 1) consider(w.substring(0, i), w.substring(i))
         if (best == null) for (i in 2..w.length - 3) if (w[i] in "cvbnm") consider(w.substring(0, i), w.substring(i + 1), true)
@@ -507,22 +522,21 @@ object Dictionary {
     }
 
     /**
-     * The common words two slips away: every word with the same first letter and nearly the same length is measured
+     * The common words two slips away: every common word with the same first letter and nearly the same length is measured
      * against [w] (weighted edit distance, the costs of [edits]); the ones within reach are added to [out].
      */
-    private fun far(m: Model, w: String, out: HashMap<String, Double>) {
+    private fun far(m: Model, w: String, out: HashMap<String, Slip>) {
         val first = w[0]
-        var lo = 0; var hi = m.plainKeys.size
-        val from = first.toString()
-        while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[mid] < from) lo = mid + 1 else hi = mid }
+        var lo = 0; var hi = m.common.size
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (m.plainKeys[m.common[mid]][0] < first) lo = mid + 1 else hi = mid }
         val n = w.length
         var prev2 = DoubleArray(n + 4); var prev = DoubleArray(n + 4); var cur = DoubleArray(n + 4)
-        var k = lo
-        while (k < m.plainKeys.size) {
+        for (at in lo until m.common.size) {
+            val k = m.common[at]
             val c = m.plainKeys[k]
-            if (c.isEmpty() || c[0] != first) break
+            if (c[0] != first) break
             val len = c.length
-            if (m.plainFreq[k] >= FAR_MIN_FREQ && len >= n - 2 && len <= n + 2) {
+            if (len >= n - 2 && len <= n + 2) {
                 // rows run over the typed letters, columns over the candidate's
                 for (j in 0..len) prev[j] = j * COST_MISSING
                 var reach = true
@@ -549,15 +563,8 @@ object Dictionary {
                     val tmp = prev2; prev2 = prev; prev = cur; cur = tmp
                     i++
                 }
-                if (reach && prev[len] <= FAR_MAX_COST && prev[len] > 0.0) {
-                    for (id in m.plainStart[k] until m.plainStart[k + 1]) {
-                        val f = m.words[m.members[id]]
-                        val old = out[f]
-                        if (old == null || prev[len] < old) out[f] = prev[len]
-                    }
-                }
+                if (reach && prev[len] <= FAR_MAX_COST && prev[len] > 0.0) keep(m, k, prev[len], false, out)
             }
-            k++
         }
     }
 
@@ -593,19 +600,19 @@ object Dictionary {
             familiesOf[pre]
         } ?: topFamilies(m, pre).also { t -> synchronized(familiesOf) { if (familiesModel === m) familiesOf[pre] = t } }
         val size = top.size
-        val p = prev?.lowercase()
+        val p = prev?.let { m.idOf(it.lowercase()) } ?: -1
         val scored = ArrayList<Pair<String, Double>>(size)
         for (t in 0 until size) {
             val fam = top[t]
             // the commonest spelling of the family that continues what was typed, diacritics included
-            var word: String? = null
-            for (id in m.plainStart[fam] until m.plainStart[fam + 1]) {
-                val c = m.words[m.members[id]]
-                if (lw == pre || c.startsWith(lw)) { word = c; break }
+            var id = -1
+            for (x in m.plainStart[fam] until m.plainStart[fam + 1]) {
+                if (lw == pre || m.words[m.members[x]].startsWith(lw)) { id = m.members[x]; break }
             }
-            val c = word ?: continue
+            if (id < 0) continue
+            val c = m.words[id]
             if (Fun.protectedWord(c) && !Fun.protectedWord(lw)) continue
-            scored.add(c to (ln(1.0 + bigram(m, p, c)) + COMPLETE_UNI_WEIGHT * ln(1.0 + m.freqOf(c))))
+            scored.add(c to (ln(1.0 + bigram(m, p, id)) + COMPLETE_UNI_WEIGHT * ln(1.0 + m.freq[id])))
         }
         scored.sortByDescending { it.second }
         val out = scored.take(limit).map { recase(typed, it.first) }

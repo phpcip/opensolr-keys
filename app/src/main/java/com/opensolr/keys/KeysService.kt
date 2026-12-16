@@ -1196,8 +1196,11 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
             // the letters likely to come next widen their keys' targets: given before the slower words below
             offerLetters(seq, if (ended) Dictionary.nextLetters(word) else null)
             val fixed = if (wantFix) chooseFix(prev, whole, null) else null
+            // a newer key came meanwhile: nobody waits for the rest of this answer
+            if (gen != barGen) return@execute
             // the user's own words first, then the dictionary's
             val more = if (words && ended) (Learned.complete(word, WORD_CHIPS) + Dictionary.complete(prev, word, WORD_CHIPS)).distinctBy { it.lowercase() } else emptyList()
+            if (gen != barGen) return@execute
             val emojis = if (ended) Emoji.suggest(word) else emptyList()
             // a word no dictionary knows and nothing can complete: offered to be added to the user's words
             val lw = whole.lowercase()
