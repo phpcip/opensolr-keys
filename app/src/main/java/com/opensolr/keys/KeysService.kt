@@ -303,7 +303,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         emojiPanel = null
         panelOpen = false
         viewReady = true
-        root.viewTreeObserver.addOnGlobalLayoutListener {
+        onEachLayout {
             hideSystemImeBar()
             // the system's bars can change while the keyboard lives (gestures to buttons, a turned tablet)
             applyBottomSpace()
@@ -319,6 +319,14 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         root.clipToOutline = true
         host = null
         return root
+    }
+
+    private var eachLayout: android.view.ViewTreeObserver.OnGlobalLayoutListener? = null
+
+    /** [run] at every layout of the window, in place of the one for the keyboard built before: the window outlives its views and keeps theirs. */
+    private fun onEachLayout(run: () -> Unit) {
+        eachLayout?.let { window?.window?.decorView?.viewTreeObserver?.removeOnGlobalLayoutListener(it) }
+        eachLayout = android.view.ViewTreeObserver.OnGlobalLayoutListener { run() }.also { root.viewTreeObserver.addOnGlobalLayoutListener(it) }
     }
 
     /** The floating keyboard's size against its smallest (1 = the smallest). */
@@ -403,7 +411,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         root.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = FLOAT_CORNER_DP * d; setColor(kb.colorBg) }
         root.clipToOutline = true
         root.elevation = 10 * d
-        root.viewTreeObserver.addOnGlobalLayoutListener {
+        onEachLayout {
             hideSystemImeBar()
             Bars.keepBackOff(root, android.graphics.Rect(0, 0, root.width, root.height))
         }
