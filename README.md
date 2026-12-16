@@ -16,7 +16,7 @@ A keyboard for Android that looks and feels like the iOS keyboard, and does noth
 - The copied text waits on the bar, one tap from being pasted, and so do the suggestions of the autofill service (Android 11 or newer).
 - Login codes from SMS, email and chat notifications, copied and typed into the code field that is open. Only with notification access, which is yours to give in Android, and only on the phone.
 - Emoji and hide buttons in the bottom corners: beside the gesture line with gesture navigation, above the bar when the phone or tablet navigates with buttons. Held, the emoji button raises the settings and a link to https://opensolr.com.
-- The system tap sound with its own volume, a short key tap with its own strength (one for every character a held delete removes), key size and bottom offset. Settings, your words and recent emoji can be saved to a file and loaded on another phone.
+- The Pixel tap sound with its own volume, a short key tap with its own strength (one for every character a held delete removes), key size and bottom offset. Settings, your words and recent emoji can be saved to a file and loaded on another phone.
 
 ## Build
 
