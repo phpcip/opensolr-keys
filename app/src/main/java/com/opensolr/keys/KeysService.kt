@@ -258,7 +258,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         outInsets.visibleTopInsets = h
         outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
         root.getLocationInWindow(loc)
-        outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height)
+        outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + (root.width * root.scaleX).roundToInt(), loc[1] + (root.height * root.scaleY).roundToInt())
     }
 
     override fun onCreateInputView(): View {
@@ -334,7 +334,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
 
     /**
      * The [corner] dragged by [dx], [dy]: outwards makes the keyboard bigger, inwards smaller, never smaller than it
-     * starts nor bigger than the screen holds. Width and key height grow together; the opposite corner stays put.
+     * starts nor bigger than the screen holds. Width and key height grow together; the opposite corner stays put. While
+     * it is dragged the keyboard is only shown at the new size; it is made in it when the finger lifts ([resized]).
      */
     private fun resizeFloating(h: FloatHost, corner: Int, dx: Float, dy: Float) {
         val w0 = h.smallestWidth()
@@ -343,13 +344,20 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val left = corner == Corner.TOP_LEFT || corner == Corner.BOTTOM_LEFT
         val top = corner == Corner.TOP_LEFT || corner == Corner.TOP_RIGHT
         val byX = (if (left) -dx else dx) / w0
-        val byY = (if (top) -dy else dy) / (root.height / floatScale).coerceAtLeast(1f)
+        val byY = (if (top) -dy else dy) / (h.panelH / floatScale).coerceAtLeast(1f)
         val next = (floatScale + if (kotlin.math.abs(byX) >= kotlin.math.abs(byY)) byX else byY).coerceIn(1f, h.largestScale(floatScale))
         if (next == floatScale) return
         floatScale = next
-        h.scale = next
-        kb.baseKeyDp = floatKeyDp() * next
-        h.holdCorner(corner)
+        // as tall as it will be laid out: the bars keep their height, the keys, or the emoji over them, take what they need
+        val bars = (0 until root.childCount).map { root.getChildAt(it) }.sumOf { if (it === content) 0 else it.layoutParams.height }
+        val emoji = emojiPanel?.takeIf { it.visibility == View.VISIBLE }?.layoutParams?.height ?: 0
+        h.holdCorner(corner, next, minOf(bars + max(kb.keyboardHeight(floatKeyDp() * next), emoji), h.height))
+    }
+
+    private fun resized(h: FloatHost) {
+        // a keyboard built anew meanwhile (the phone turned under the finger) has its own size
+        if (h === host) kb.baseKeyDp = floatKeyDp() * floatScale
+        h.settle()
     }
 
     /** The dock under the keys: emoji at the far left (held, the settings cog and the Opensolr logo rise over it), hide at the far right. */
@@ -391,7 +399,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         h.markColor = kb.colorSpecial
         h.markPressed = kb.colorText
         h.onResize = { corner, dx, dy -> resizeFloating(h, corner, dx, dy) }
-        h.onResized = { h.keep() }
+        h.onResized = { resized(h) }
         h.onGrab = { feedback.key(Feedback.Kind.STANDARD) }
         root.addView(GripView(this, kb.colorSpecial, { dx, dy -> h.moveBy(dx, dy) }, { h.keep() }),
             0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (GripView.HEIGHT * d).roundToInt()))

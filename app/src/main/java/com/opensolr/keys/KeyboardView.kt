@@ -133,8 +133,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     init { isClickable = true }
 
-    fun keyboardHeight(): Int {
-        val kh = baseKeyDp * d * sizePercent / 100f
+    /** The keyboard's height, with keys [keyDp] high at 100% size. */
+    fun keyboardHeight(keyDp: Float = baseKeyDp): Int {
+        val kh = keyDp * d * sizePercent / 100f
         // a number pad is as tall as the letters: its four rows make bigger keys, and the keyboard never jumps
         val n = if (mode.pad) LETTER_ROWS else rows.size
         val rowsH = if (mode.pad) n * kh else rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()
