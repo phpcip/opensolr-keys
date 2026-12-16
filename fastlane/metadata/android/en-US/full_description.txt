@@ -1,9 +1,13 @@
 Opensolr Keys is a keyboard that looks and feels like the iOS keyboard and does nothing else.
 
 - No network permission. Nothing you type ever leaves the phone.
-- No accounts, no analytics, no dependencies. One small app.
-- Big, bordered keys with the iOS layout, a number row, key preview and long-press symbols and accents (Romanian diacritics first).
+- No accounts, no analytics. One small app.
+- Big, square keys with the iOS layout, a number row, key preview and long-press symbols and accents (Romanian diacritics first).
 - Symbol pages with the same five rows, so the keyboard never changes size, and a large number pad for every field that takes numbers: PIN, numbers, phone, date and time.
-- Small, context-aware autocorrect from offline word tables for English and Romanian. Romanian diacritics are restored by context. Words you keep as typed are remembered, and the list is yours to edit.
+- On a tablet or an unfolded phone, a switch under the keys makes the keyboard whole, split in two halves or floating, kept apart for landscape and portrait. On a phone held sideways the keys float over the app.
+- Small, context-aware autocorrect from offline word tables for English and Romanian. Romanian diacritics are restored by context.
+- Your own words, kept when you refuse a correction, correct a word by hand or add it from the bar, are suggested first, and the list is yours to edit.
+- What you copied waits on the bar, one tap from being pasted.
+- Login codes from messages, copied and filled in, only if you give the app access to notifications in Android. They are read on the phone and go nowhere else.
 - Emoji picker with a Recent tab and search, plus emoji suggestions while typing.
 - The Pixel tap sound with its own volume, vibration with its own strength, key size and bottom offset, long-press delay.

@@ -1,4 +1,4 @@
-Part of the word and word-pair frequency tables (assets/dict_*.bin, assets/bigrams_*.bin) was
+Part of the word and word-pair frequency tables (assets/lex_*.bin) was
 computed from these corpora of the Leipzig Corpora Collection (https://wortschatz.uni-leipzig.de):
 ron_news_2020_1M, ron_news_2022_1M, ron_wikipedia_2021_1M, eng_news_2023_1M, eng_wikipedia_2016_1M.
 Only counts of words and word pairs are kept; no sentence of the corpora is in the app.

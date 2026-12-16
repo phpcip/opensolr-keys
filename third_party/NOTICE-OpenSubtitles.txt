@@ -1,4 +1,4 @@
-The word and word-pair frequency tables (assets/dict_*.bin, assets/bigrams_*.bin) were
+The word and word-pair frequency tables (assets/lex_*.bin) were
 computed from the OpenSubtitles2018 monolingual corpora distributed by OPUS
 (https://opus.nlpl.eu/OpenSubtitles.php).
 

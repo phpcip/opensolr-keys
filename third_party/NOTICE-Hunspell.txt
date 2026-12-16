@@ -1,4 +1,4 @@
-The word lists (assets/dict_*.bin) include the word forms of these Hunspell dictionaries, expanded
+The word lists (assets/lex_*.bin) include the word forms of these Hunspell dictionaries, expanded
 from their affix rules by tools/dict/unmunch.py. Source: https://github.com/LibreOffice/dictionaries
 
 ro/ro_RO  Romanian. Available under the GPL, the LGPL or the MPL, at your choice
