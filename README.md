@@ -4,7 +4,7 @@ A keyboard for Android that looks and feels like the iOS keyboard, and does noth
 
 - No network permission. Nothing you type ever leaves the phone.
 - No accounts, no analytics, one library (AndroidX Autofill, the look of the autofill suggestions on the bar). One APK of about 13 MB, dictionaries included.
-- Big, square keys, letters and digits all the same size, with the iOS layout and a number row, drawn in Inter Display Bold, a round return key, key preview and long-press symbols and accents (Romanian diacritics first).
+- Big keys with square corners, letters and digits all the same size, with the iOS layout and a number row, drawn in Inter Display Bold, a round return key, key preview and long-press symbols and accents (Romanian diacritics first).
 - The 123 and #+= pages keep the same five rows as the letters, so the keyboard never changes size.
 - A number pad for every field that takes numbers: large, equal square keys, the digits with minus, plus, period and comma, as tall as the letters. Slash and colon are held on a number's pad, star and hash on a phone number's, marked on their keys; dates and times have slash and colon in sight. **ABC** on the bar opens the letters, **Numpad** brings the pad back.
 - On a tablet or an unfolded phone, a switch beside the hide button makes the keyboard whole, split in two halves or floating, kept for landscape and for portrait. On a phone in landscape the keys float over the app; a floating keyboard is moved by the bar on its top and resized by its bottom left corner.
