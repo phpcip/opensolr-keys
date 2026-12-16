@@ -27,6 +27,24 @@ class EmojiPanel(
     private val tabs = LinearLayout(ctx)
     private var current = if (recent().isNotEmpty()) Emoji.RECENT else Emoji.CATEGORIES[1].first
 
+    /** The emoji of the tab shown. */
+    private var items: List<String> = emptyList()
+    /** Cells of the tabs shown before, filled again for the next one: setting the adapter makes the grid forget its own. */
+    private val spare = ArrayList<TextView>()
+    private val cells = object : BaseAdapter() {
+        override fun getCount() = items.size
+        override fun getItem(p: Int) = items[p]
+        override fun getItemId(p: Int) = p.toLong()
+        override fun getView(p: Int, cv: View?, parent: ViewGroup): View {
+            val t = (cv as? TextView) ?: spare.removeLastOrNull() ?: TextView(context).apply {
+                textSize = 26f; gravity = Gravity.CENTER
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (46 * d).roundToInt())
+            }
+            t.text = items[p]
+            return t
+        }
+    }
+
     init {
         orientation = VERTICAL
         setBackgroundColor(kb.colorBg)
@@ -79,8 +97,12 @@ class EmojiPanel(
         background = GradientDrawable().apply { cornerRadius = 5 * d; setColor(kb.colorSpecial) }
     }
 
-    /** The Recent tab is rebuilt when the panel opens, never under the finger. */
-    fun refreshRecent() { if (current == Emoji.RECENT) show(current) }
+    /** The Recent tab is brought up to date when the panel opens, never under the finger; as it was, at its top, it needs nothing. */
+    fun refreshRecent() {
+        if (current != Emoji.RECENT) return
+        val atTop = grid.firstVisiblePosition == 0 && (grid.childCount == 0 || grid.getChildAt(0).top >= grid.paddingTop)
+        if (!atTop || recent() != items) show(current)
+    }
 
     fun show(cat: String) {
         current = cat
@@ -88,19 +110,8 @@ class EmojiPanel(
             val sel = Emoji.CATEGORIES[i].first == cat
             v.background = if (sel) GradientDrawable().apply { cornerRadius = 5 * d; setColor(kb.colorKey) } else null
         }
-        val items = if (cat == Emoji.RECENT) recent() else Emoji.byCategory[cat] ?: emptyList()
-        grid.adapter = object : BaseAdapter() {
-            override fun getCount() = items.size
-            override fun getItem(p: Int) = items[p]
-            override fun getItemId(p: Int) = p.toLong()
-            override fun getView(p: Int, cv: View?, parent: ViewGroup): View {
-                val t = (cv as? TextView) ?: TextView(context).apply {
-                    textSize = 26f; gravity = Gravity.CENTER
-                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (46 * d).roundToInt())
-                }
-                t.text = items[p]
-                return t
-            }
-        }
+        items = if (cat == Emoji.RECENT) recent() else Emoji.byCategory[cat] ?: emptyList()
+        for (i in 0 until grid.childCount) (grid.getChildAt(i) as? TextView)?.let { spare.add(it) }
+        grid.adapter = cells
     }
 }
