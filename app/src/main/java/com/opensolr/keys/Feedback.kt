@@ -56,7 +56,7 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
 
     /**
      * The key tap is one of the phone's own tuned effects, never a raw pulse (a motor without braking turns that into a buzz).
-     * Four levels, lightest first: the system tick (the one sliders give), tick, click, heavy click; motors that take
+     * Four levels, lightest first: the system's key tap, tick, click, heavy click; motors that take
      * scaled primitives play a soft or full tick, then a soft or full click.
      */
     fun vibrate() { handler.post { buzz() } }
@@ -72,7 +72,9 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
         }
         // a plain motor (most tablets) knows none of those effects and drops the lightest without a sign: a short run of it instead
         if (Motor.plain(ctx)) { Motor.run(ctx, PLAIN_MS[level.coerceIn(0, 3)]); return }
-        if (level == 0 && view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) == true) return
+        // the lightest: the phone's own key tap, which the system tunes to its motor (a short, firm tap), never the slider
+        // tick, which a motor like this one draws out to some 70 ms
+        if (level == 0 && view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) == true) return
         if (Build.VERSION.SDK_INT >= 29) {
             v.vibrate(VibrationEffect.createPredefined(when (level) {
                 0, 1 -> VibrationEffect.EFFECT_TICK
