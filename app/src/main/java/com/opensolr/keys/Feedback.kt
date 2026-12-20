@@ -74,7 +74,8 @@ class Feedback(private val ctx: Context, private val prefs: Prefs) {
         if (Motor.plain(ctx)) { Motor.run(ctx, PLAIN_MS[level.coerceIn(0, 3)]); return }
         // the lightest: the phone's own key tap, which the system tunes to its motor (a short, firm tap), never the slider
         // tick, which a motor like this one draws out to some 70 ms
-        if (level == 0 && view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) == true) return
+        // (on Xiaomi's this is its own short click at 62%, the one the volume keys give)
+        if (level == 0 && view?.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE) == true) return
         if (Build.VERSION.SDK_INT >= 29) {
             v.vibrate(VibrationEffect.createPredefined(when (level) {
                 0, 1 -> VibrationEffect.EFFECT_TICK
