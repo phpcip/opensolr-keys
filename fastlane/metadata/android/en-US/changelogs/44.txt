@@ -1,0 +1,1 @@
+Smoother typing: every key answers at once, also after a pause. Shift no longer locks by itself when you type fast. A little more room between the keys, slightly rounded corners, and the 123 key is round like Enter. Fixed a crash when switching keyboards.
