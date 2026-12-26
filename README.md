@@ -1,6 +1,6 @@
 # Opensolr Keys
 
-A keyboard for Android that looks and feels like the iOS keyboard, and does nothing else.
+The best keyboard for Android, built to be the fastest. Fully offline, free, open source, no ads.
 
 [Google Play](https://play.google.com/store/apps/details?id=com.opensolr.keys) ·
 [Download the APK](https://github.com/phpcip/opensolr-keys/releases/latest/download/opensolr-keys.apk) ·
@@ -9,7 +9,7 @@ A keyboard for Android that looks and feels like the iOS keyboard, and does noth
 ## What it does
 
 - **No lag.** It answers every touch in under a millisecond, with no late frames, also on the first key after a pause (measured on a Poco F8 Ultra; the touch panel and the display of the phone add their own time).
-- **Big keys** with slightly rounded corners and room between them, rows of equal height, round 123 and return keys, the iOS layout, a number row, key preview, and symbols and accents on a long press (Romanian diacritics first). A key with more behind a long press shows it. The symbol pages keep the same size as the letters.
+- **Big keys** with slightly rounded corners and room between them, rows of equal height, round 123 and return keys, a number row, a balloon over the pressed key, and symbols and accents on a long press (Romanian diacritics first). A key with more behind a long press shows it. The symbol pages keep the same size as the letters.
 - **A number pad** for every field that takes numbers. **ABC** on the bar opens the letters, **Numpad** brings the pad back.
 - **Whole, split or floating.** On a tablet or an unfolded phone, a switch beside the hide button changes it, kept for landscape and for portrait. On a phone in landscape the keys float over the app. Move a floating keyboard by the bar on its top, resize it by its bottom left corner.
 - **Autocorrect** for English and Romanian, offline: diacritics, contractions, typos, two words typed as one. Backspace undoes a correction and the × on a suggestion refuses it.
