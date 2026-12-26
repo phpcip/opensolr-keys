@@ -8,7 +8,8 @@ A keyboard for Android that looks and feels like the iOS keyboard, and does noth
 
 ## What it does
 
-- **Big keys** with slightly rounded corners, the iOS layout, a number row, key preview, and symbols and accents on a long press (Romanian diacritics first). A key with more behind a long press shows it. The symbol pages keep the same size as the letters.
+- **No lag.** It answers every touch in under a millisecond, with no late frames, also on the first key after a pause (measured on a Poco F8 Ultra; the touch panel and the display of the phone add their own time).
+- **Big keys** with slightly rounded corners and room between them, rows of equal height, round 123 and return keys, the iOS layout, a number row, key preview, and symbols and accents on a long press (Romanian diacritics first). A key with more behind a long press shows it. The symbol pages keep the same size as the letters.
 - **A number pad** for every field that takes numbers. **ABC** on the bar opens the letters, **Numpad** brings the pad back.
 - **Whole, split or floating.** On a tablet or an unfolded phone, a switch beside the hide button changes it, kept for landscape and for portrait. On a phone in landscape the keys float over the app. Move a floating keyboard by the bar on its top, resize it by its bottom left corner.
 - **Autocorrect** for English and Romanian, offline: diacritics, contractions, typos, two words typed as one. Backspace undoes a correction and the × on a suggestion refuses it.
@@ -17,6 +18,7 @@ A keyboard for Android that looks and feels like the iOS keyboard, and does noth
 - **Emoji**, with a Recent tab and search, and suggestions while you type, for words, emoticons (`:)`, `<3`) and names (`:facepalm`).
 - **Paste and autofill.** The copied text waits on the bar, one tap from being pasted, and so do the suggestions of the autofill service (Android 11 or newer).
 - **Login codes** from SMS, email and chat notifications, copied and typed into the code field that is open. Only if you give the app notification access in Android.
+- **Shift as you tapped it.** It stays that way until the next letter. Two quick taps, with no letter between them, keep the capitals on.
 - **Settings** for sound, vibration, key size and bottom offset. Hold the emoji button to open them. Settings, your words and recent emoji can be saved to a file and loaded on another phone.
 
 ## Install

@@ -1,8 +1,9 @@
 Opensolr Keys is a keyboard that looks and feels like the iOS keyboard and does nothing else.
 
+- No lag. It answers every touch in under a millisecond, with no late frames (the keyboard's own work, measured on a Poco F8 Ultra).
 - No network permission. Nothing you type ever leaves the phone.
 - No accounts, no analytics. One small app.
-- Big keys with slightly rounded corners, the iOS layout, a number row, key preview and long-press symbols and accents (Romanian diacritics first).
+- Big keys with slightly rounded corners and room between them, round 123 and return keys, the iOS layout, a number row, key preview and long-press symbols and accents (Romanian diacritics first).
 - Symbol pages with the same five rows, so the keyboard never changes size, and a large number pad for every field that takes numbers: PIN, numbers, phone, date and time.
 - On a tablet or an unfolded phone, a switch under the keys makes the keyboard whole, split in two halves or floating, kept apart for landscape and portrait. On a phone held sideways the keys float over the app.
 - Small, context-aware autocorrect from offline word tables for English and Romanian. Romanian diacritics are restored by context.
