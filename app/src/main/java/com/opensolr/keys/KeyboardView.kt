@@ -18,6 +18,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The keys: keys of one size, their corners barely rounded, with thin gaps and a faint shadow, the preview balloon above a pressed letter. */
+// the round return key's colours, read once
+private val ReturnPressed = Color.parseColor("#A9C3EE")
+private val ReturnFill = Color.parseColor("#C9DAF5")
+private val ReturnRim = Color.parseColor("#9DB4DC")
+
 class KeyboardView(ctx: Context) : View(ctx) {
     interface Listener {
         fun onKey(key: Key, text: String?)
@@ -36,6 +41,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
     /** The key height at 100% size, in dp: shorter on the floating keyboard of landscape. */
     var baseKeyDp = 48f
         set(v) { if (v != field) { field = v; requestLayout() } }
+    var enterLabel = "return"
+        set(v) { if (v != field) baseDirty = true; field = v; invalidate() }
     var mode = Mode.LETTERS
         set(v) { field = v; rows = Layouts.rows(v); keys = rows.flatten(); splitRows = false; layoutKeys(width); baseDirty = true; invalidate() }
     var longPressMs = 300L
@@ -124,13 +131,27 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
     }
 
+    /**
+     * The phone's graphics chip falls asleep some 80 ms after the last thing drawn, and waking it holds the next key back by
+     * about 8 ms: while keys follow one another a light frame in between keeps it awake; a moment after the last key it may sleep.
+     */
+    private var lastPressAt = 0L
+    private val awake = object : Runnable {
+        override fun run() {
+            if (SystemClock.uptimeMillis() - lastPressAt > AWAKE_MS) return
+            invalidate()
+            postDelayed(this, AWAKE_STEP_MS)
+        }
+    }
+
     init { isClickable = true }
 
     fun keyboardHeight(): Int {
         val kh = baseKeyDp * d * sizePercent / 100f
         // a number pad is as tall as the letters: its four rows make bigger keys, and the keyboard never jumps
         val n = if (mode.pad) LETTER_ROWS else rows.size
-        return (IOS_TOP * d + n * kh + (n - 1) * kh * ROW_GAP + IOS_BOTTOM * d).roundToInt()
+        val rowsH = if (mode.pad) n * kh else rows.sumOf { r -> (kh * (r.firstOrNull()?.heightScale ?: 1f)).toDouble() }.toFloat()
+        return (IOS_TOP * d + rowsH + (n - 1) * kh * ROW_GAP + IOS_BOTTOM * d).roundToInt()
     }
 
     /** The key height that fills the keyboard's height, all but the pads above and below and the gaps between rows. */
@@ -171,18 +192,26 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     var x = (w - PAD_COLUMNS * unit - (PAD_COLUMNS - 1) * gap) / 2
                     for (k in row) { k.x = x; k.w = unit; x += unit + gap }
                 }
-                r == last || r == last - 1 -> {
-                    // from edge to edge: the two end keys share what seven letters leave, on both rows alike
-                    val sideW = (w - 2 * side - 7 * unit - 8 * gap) / 2
-                    val inner = row.subList(1, row.size - 1)
-                    val spaceW = w - 2 * side - 2 * sideW - inner.count { it.weight > 0f } * unit - (row.size - 1) * gap
+                r == last -> {
                     var x = side
-                    for (k in row) {
-                        k.x = x
-                        k.w = if (k === row.first() || k === row.last()) sideW else if (k.weight > 0f) unit else spaceW
-                        x += k.w + gap
+                    val fixed = row.filter { it.weight > 0f }.sumOf { (it.weight * unit).toDouble() }.toFloat()
+                    val spaceW = w - 2 * side - fixed - (row.size - 1) * gap
+                    for (k in row) { k.x = x; k.w = if (k.weight > 0f) k.weight * unit else spaceW; x += k.w + gap }
+                    for (k in row) if (k.round) {
+                        val dia = min(k.w * 0.95f, keyH * 1.05f)
+                        k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
                     }
-                    if (r == last - 1) lower(row)
+                }
+                r == last - 1 -> {
+                    // the keys between shift and delete as wide as every other key; shift and delete share the rest
+                    val first = row.first(); val lastK = row.last()
+                    val mid = row.subList(1, row.size - 1)
+                    val kw = min(unit, (w - 2 * side - (mid.size + 1) * gap - (first.weight + lastK.weight) * unit) / mid.size)
+                    val sideW = (w - 2 * side - mid.size * kw - (mid.size + 1) * gap) / 2
+                    first.x = side; first.w = sideW
+                    lastK.w = sideW; lastK.x = w - side - sideW
+                    var x = first.x + first.w + gap
+                    for (k in mid) { k.x = x; k.w = kw; x += kw + gap }
                 }
                 else -> {
                     // every key as wide as in a full row: a row of fewer keys is centred, with room at its ends
@@ -195,11 +224,6 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
         // keep the system back gesture off every key
         Bars.keepBackOff(this, android.graphics.Rect(0, 0, wInt, y.roundToInt()))
-    }
-
-    /** The two end keys of the row of shift and delete: lower than its letters, level with their middle. */
-    private fun lower(row: List<Key>) {
-        for (k in listOf(row.first(), row.last())) { val h = k.h * Layouts.LOW; k.y += (k.h - h) / 2; k.h = h }
     }
 
     /**
@@ -231,7 +255,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     for (k in l.drop(1)) { k.x = x; k.w = left + half - x }
                     // right half: its keys from the right edge in, the space bar takes what is left
                     var end = right + half
-                    for (k in rt.drop(1).reversed()) { k.w = unit * k.weight; k.x = end - k.w; end = k.x - g }
+                    for (k in rt.drop(1).reversed()) { k.w = if (k.round) wide else unit * k.weight; k.x = end - k.w; end = k.x - g }
                     rt[0].x = right; rt[0].w = end - right
                 }
                 r == last - 1 -> {
@@ -239,10 +263,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     run(l.drop(1), left + 1.5f * p)
                     run(rt.dropLast(1), right + p)
                     rt.last().x = right + 4 * p; rt.last().w = half - 4 * p
-                    lower(row)
                 }
                 r == last - 2 -> { run(l, left + 0.5f * p); run(rt, right + p) }
                 else -> { run(l, left); run(rt, right + 0.5f * p) }
+            }
+            for (k in row) if (k.round) {
+                val dia = min(k.w * 0.95f, keyH * 1.05f)
+                k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
             }
             y += rh + rowGap
         }
@@ -292,11 +319,38 @@ class KeyboardView(ctx: Context) : View(ctx) {
         if (k.type == KType.SHIFT && shift != Shift.OFF) color = Color.WHITE
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
+        if (k.type == KType.ENTER && k.round) {
+            // the same shadow as under the keys: the circle again a little lower, fading out over 3 dp
+            fill.color = KEY_SHADOW_FADE
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2 + 3 * d, k.w / 2, fill)
+            fill.color = KEY_SHADOW_SOFT
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2 + 2 * d, k.w / 2, fill)
+            fill.color = KEY_SHADOW
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2 + d, k.w / 2, fill)
+            fill.color = if (pressed) ReturnPressed else ReturnFill
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2, fill)
+            stroke.color = ReturnRim; stroke.strokeWidth = 1f * d
+            c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2 - 0.5f * d, stroke)
+            drawSend(c, k.x + k.w / 2 + k.w * 0.03f, k.y + k.h / 2, k.w * 0.62f, pressed)
+            return
+        }
+        if (k.type == KType.ENTER) {
+            // The pads' return: a rounded key filling its slot, in blue with the white return arrow
+            val er = ENTER_RADIUS * d
+            rect.set(k.x, k.y + 1.5f * d, k.x + k.w, k.y + k.h + 1.5f * d)
+            fill.color = colorShadow
+            c.drawRoundRect(rect, er, er, fill)
+            rect.set(k.x, k.y, k.x + k.w, k.y + k.h)
+            fill.color = if (pressed) colorKey else colorHighlight
+            c.drawRoundRect(rect, er, er, fill)
+            drawReturn(c, k.x + k.w / 2, k.y + k.h / 2, if (pressed) colorText else Color.WHITE)
+            return
+        }
         // a flat key, its corners barely rounded, with a soft shadow under it fading out over 3 dp: the key again a little
         // lower each time, the lowest first
         val round = CORNER * d
         for (i in 3 downTo 1) {
-            fill.color = when (i) { 3 -> KEY_SHADOW_FADE; 2 -> KEY_SHADOW_SOFT; else -> KEY_SHADOW }
+            fill.color = when (i) { 3 -> KEY_SHADOW_FADE; 2 -> UNDER_SOFT; else -> UNDER }
             c.drawRoundRect(k.x, k.y + i * d, k.x + k.w, k.y + k.h + i * d, round, round, fill)
         }
         fill.color = color
@@ -330,14 +384,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     moreDots(c, k.x + k.w - 4 * d, k.y + k.h - 5 * d, d, fill)
                 }
             }
-            KType.ENTER -> drawSend(c, cx + k.h * 0.02f, cy, min(k.w, k.h) * 0.6f, pressed)
-            KType.SPACE, KType.MODE -> {
+            KType.SPACE, KType.MODE, KType.ENTER -> {
                 text.color = ink
                 text.textSize = keyH * 0.36f
-                val s = k.label
-                val room = k.w - 6 * d
-                val wide = text.measureText(s)
-                if (wide > room) text.textSize *= room / wide
+                val s = when (k.type) { KType.ENTER -> enterLabel; else -> k.label }
                 c.drawText(s, cx, cy - (text.descent() + text.ascent()) / 2, text)
             }
             KType.SHIFT -> drawShift(c, cx, cy, ink, shift)
@@ -366,7 +416,18 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
     }
 
-    /** The send arrow: a white dart with a black outline and a short line in from its notch. */
+    private fun drawReturn(c: Canvas, cx: Float, cy: Float, ink: Int) {
+        val s = keyH * 0.18f
+        stroke.color = ink; stroke.strokeWidth = 2f * d
+        path.reset()
+        path.moveTo(cx + s, cy - s * 0.9f); path.lineTo(cx + s, cy + s * 0.2f); path.lineTo(cx - s, cy + s * 0.2f)
+        c.drawPath(path, stroke)
+        path.reset()
+        path.moveTo(cx - s * 0.3f, cy - s * 0.5f); path.lineTo(cx - s, cy + s * 0.2f); path.lineTo(cx - s * 0.3f, cy + s * 0.9f)
+        c.drawPath(path, stroke)
+    }
+
+    /** The send arrow: a white dart with a black outline and a short line in from its notch, inside its blue circle. */
     private fun drawSend(c: Canvas, cx: Float, cy: Float, s: Float, pressed: Boolean) {
         val edge = Color.BLACK
         path.reset()
@@ -412,7 +473,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         val y = yRaw - keyH * TOUCH_LIFT
         var best: Key? = null; var bestD = Float.MAX_VALUE
         // a touch level with a row is one of its keys: the room at the ends of a shorter row belongs to its end keys
-        val band = rows.firstOrNull { row -> row.getOrNull(1)?.let { k0 -> y >= k0.y - rowGap / 2 && y < k0.y + k0.h + rowGap / 2 } == true }
+        val band = rows.firstOrNull { row -> row.firstOrNull { !it.round }?.let { k0 -> y >= k0.y - rowGap / 2 && y < k0.y + k0.h + rowGap / 2 } == true }
         for (k in band ?: keys) {
             val dx = when { x < k.x -> k.x - x; x > k.x + k.w -> x - k.x - k.w; else -> 0f }
             val dy = when { y < k.y -> k.y - y; y > k.y + k.h -> y - k.y - k.h; else -> 0f }
@@ -421,6 +482,17 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
         // split or a number pad: a touch in the empty middle or the margins types nothing
         if ((split || mode.pad) && bestD > unit * unit * 0.36f) return null
+        // return is typed only by a touch on its circle: the space around it, under delete, belongs to the other keys
+        if (best != null && best.round && bestD > 0f) {
+            best = null; bestD = Float.MAX_VALUE
+            for (k in keys) {
+                if (k.round) continue
+                val dx = when { x < k.x -> k.x - x; x > k.x + k.w -> x - k.x - k.w; else -> 0f }
+                val dy = when { y < k.y -> k.y - y; y > k.y + k.h -> y - k.y - k.h; else -> 0f }
+                val dist = dx * dx + dy * dy
+                if (dist < bestD) { bestD = dist; best = k }
+            }
+        }
         val geometric = best ?: return null
         val p = nextLetter ?: return geometric
         if (mode != Mode.LETTERS || !isLetterKey(geometric)) return geometric
@@ -500,6 +572,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun press(k: Key) {
         activeKey = k; pressedKey = k; repeatFired = false
+        lastPressAt = SystemClock.uptimeMillis()
+        removeCallbacks(awake); postDelayed(awake, AWAKE_STEP_MS)
+        // two taps in a row lock the shift, not two taps with a letter between them
         if (k.type != KType.SHIFT) lastShiftTap = 0L
         listener?.onPressed(k)
         when (k.type) {
@@ -597,7 +672,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private var previewX = 0; private var previewY = 0
 
     fun dismissPopups() {
-        removeCallbacks(longPress); removeCallbacks(repeat); removeCallbacks(hidePreview)
+        removeCallbacks(longPress); removeCallbacks(repeat); removeCallbacks(hidePreview); removeCallbacks(awake)
         previewView.clear()
         if (preview.isShowing) preview.dismiss()
         if (accents.isShowing) accents.dismiss()
@@ -612,10 +687,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val TOUCH_LIFT = 0.08f
         /** How far outside its square, in its own width and height, a likely letter may still take a touch. */
         const val EDGE_REACH = 0.25f
-        /** The shadow under a key: the iOS shadow grey; laid over one another they read 70, 40 and 15 percent. */
-        const val KEY_SHADOW = 0x80898A8D.toInt()
-        const val KEY_SHADOW_SOFT = 0x4B898A8D
+        /** The shadow under a key: the iOS shadow grey, mostly opaque, then fading out. */
+        const val KEY_SHADOW = 0xB3898A8D.toInt()
+        const val KEY_SHADOW_SOFT = 0x66898A8D
         const val KEY_SHADOW_FADE = 0x26898A8D
+        /** The same shadow under a rounded key, whose layers lie over one another: together they read as the ones above. */
+        const val UNDER = 0x80898A8D.toInt()
+        const val UNDER_SOFT = 0x4B898A8D
         /** How round a key's corners are, in dp: just enough to take the edge off. */
         const val CORNER = 3f
         /** The spread of the touch around the aimed key; at a key's centre nothing else can win. */
@@ -640,9 +718,14 @@ class KeyboardView(ctx: Context) : View(ctx) {
         const val LETTER_ROWS = 5
         /** The number pads' columns. */
         const val PAD_COLUMNS = 4
+        /** The pads' return key keeps its own corner, in dp. */
+        const val ENTER_RADIUS = 5f
         /** Touch noise: a contact this soon after another, this close to it (in key sizes), is the same touch. */
         const val NOISE_MS = 40L
         const val NOISE_REACH = 0.6f
+        /** The light frames between keys: how often, and for how long after the last key. */
+        const val AWAKE_STEP_MS = 55L
+        const val AWAKE_MS = 400L
     }
 
     /** The enlarged key shown above a pressed letter. */

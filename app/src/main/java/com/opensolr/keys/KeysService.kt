@@ -187,14 +187,15 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         if (Codes.listener != null) Codes.listener = null
         main.removeCallbacksAndMessages(null)
         barGen++
-        words.execute { Learned.save(this) }
-        words.shutdown()
         getSharedPreferences("keys", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onPrefChange)
         runCatching { clipboard.removePrimaryClipChangedListener(onClipChange) }
         feedback.release()
         work.removeCallbacksAndMessages(null)
         workThread.quitSafely()
+        // the system closes the open field in here, which saves the user's words: their thread ends after it
         super.onDestroy()
+        words.execute { Learned.save(this) }
+        words.shutdown()
     }
 
     private fun applyLayoutPrefs() {
@@ -461,6 +462,17 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val correct = !numeric && !password && !plainUri && (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0 && prefs.langs.isNotEmpty()
         val caps = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
 
+        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+        val noEnter = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        kb.enterLabel = when {
+            noEnter -> getString(R.string.s_return)
+            action == EditorInfo.IME_ACTION_SEARCH -> "search"
+            action == EditorInfo.IME_ACTION_GO -> "go"
+            action == EditorInfo.IME_ACTION_SEND -> "send"
+            action == EditorInfo.IME_ACTION_NEXT -> "next"
+            action == EditorInfo.IME_ACTION_DONE -> "done"
+            else -> getString(R.string.s_return)
+        }
         if (!restarting) { kb.shift = KeyboardView.Shift.OFF; shiftByHand = false }
         val seq = pressSeq
         val started = inputStarted
