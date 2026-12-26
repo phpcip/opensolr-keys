@@ -124,6 +124,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     @Volatile private var pressSeq = 0
     @Volatile private var textSeq = 0
     private val letterLock = Any()
+    /** The shift was tapped after the last character (keys' thread only). */
+    private var shiftByHand = false
     private var barQueued = false
     /** The keys' thread: it takes the touches and draws what the finger does, and nothing else. */
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -459,18 +461,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val correct = !numeric && !password && !plainUri && (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0 && prefs.langs.isNotEmpty()
         val caps = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
 
-        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
-        val noEnter = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
-        kb.enterLabel = when {
-            noEnter -> getString(R.string.s_return)
-            action == EditorInfo.IME_ACTION_SEARCH -> "search"
-            action == EditorInfo.IME_ACTION_GO -> "go"
-            action == EditorInfo.IME_ACTION_SEND -> "send"
-            action == EditorInfo.IME_ACTION_NEXT -> "next"
-            action == EditorInfo.IME_ACTION_DONE -> "done"
-            else -> getString(R.string.s_return)
-        }
-        if (!restarting) kb.shift = KeyboardView.Shift.OFF
+        if (!restarting) { kb.shift = KeyboardView.Shift.OFF; shiftByHand = false }
         val seq = pressSeq
         val started = inputStarted
         inputStarted = false
@@ -663,7 +654,7 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         val last = if (toStart) wordAtCursor() else ""
         val changed = if (byHand) wordAtCursor() else ""
         val ours = around.onSelection(newSelStart, newSelEnd)
-        if (!ours) { moved = true; byHand = false; if (changed.isNotEmpty()) left = Left(changed, back) }
+        if (!ours) { main.post { shiftByHand = false }; moved = true; byHand = false; if (changed.isNotEmpty()) left = Left(changed, back) }
         if (toStart && !ours) {
             val ic = currentInputConnection
             if (ic != null && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { noteUnknown(last); learnKept(text) }
@@ -811,10 +802,11 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
     override fun onKey(key: Key, text: String?) {
         when (key.type) {
             // the keys' own business stays on the keys' thread: pages and the emoji panel
-            KType.SHIFT -> {}
+            KType.SHIFT -> shiftByHand = true
             KType.MODE -> kb.mode = when (key.label) { "123" -> Mode.NUMBERS; "#+=" -> Mode.SYMBOLS; else -> Mode.LETTERS }
             KType.EMOJI -> { showEmoji(); work.post { if (emojiSearch != null) { endEmojiSearch(); updateBar() } } }
             else -> {
+                shiftByHand = false
                 // a one-time shift is used up by the character it capitalized
                 if (key.type != KType.DELETE && kb.shift == KeyboardView.Shift.ON) kb.shift = KeyboardView.Shift.OFF
                 val ic = currentInputConnection ?: return
@@ -963,7 +955,8 @@ class KeysService : InputMethodService(), KeyboardView.Listener {
         // worked out on the keyboard's copy of the text, as the editor would; the app is asked only when there is no copy
         val caps = (if (around.ensure(ic)) around.capsMode(capsFlags) else ic.getCursorCapsMode(capsFlags)) != 0
         main.post {
-            if (kb.shift == KeyboardView.Shift.LOCK || kb.mode != Mode.LETTERS) return@post
+            // a shift tapped since the last character stands, whatever the text says about the character before it
+            if (shiftByHand || kb.shift == KeyboardView.Shift.LOCK || kb.mode != Mode.LETTERS) return@post
             kb.shift = if (caps) KeyboardView.Shift.ON else KeyboardView.Shift.OFF
         }
     }

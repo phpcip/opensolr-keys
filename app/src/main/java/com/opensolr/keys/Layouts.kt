@@ -2,7 +2,7 @@ package com.opensolr.keys
 
 enum class KType { CHAR, SHIFT, DELETE, MODE, EMOJI, SPACE, ENTER }
 
-class Key(val type: KType, val text: String = "", val label: String = text, val weight: Float = 1f, val special: Boolean = false, val heightScale: Float = 1f, val round: Boolean = false) {
+class Key(val type: KType, val text: String = "", val label: String = text, val weight: Float = 1f, val special: Boolean = false, val heightScale: Float = 1f) {
     var x = 0f; var y = 0f; var w = 0f; var h = 0f
     fun hit(px: Float, py: Float) = px >= x && px < x + w && py >= y && py < y + h
 }
@@ -52,8 +52,8 @@ object Accents {
 }
 
 object Layouts {
-    /** Shift and delete beside the seven letters, in letter widths: 45.67 against 33.47 on iOS 27. */
-    private const val SIDE_KEY = 1.365f
+    /** The keys that are not letters (shift, delete, the bottom row) are lower than the letters: their share of a letter's height. */
+    const val LOW = 0.8f
 
     private fun chars(s: String) = s.map { Key(KType.CHAR, it.toString()) }
 
@@ -63,7 +63,7 @@ object Layouts {
 
     private fun splitBottom(row: List<Key>): List<Key> {
         val i = row.indexOfFirst { it.type == KType.SPACE }
-        return row.subList(0, i + 1) + Key(KType.SPACE, " ", "space", weight = 0f) + row.subList(i + 1, row.size)
+        return row.subList(0, i + 1) + Key(KType.SPACE, " ", "space", weight = 0f, heightScale = LOW) + row.subList(i + 1, row.size)
     }
 
     fun rows(mode: Mode): List<List<Key>> = when (mode) {
@@ -71,7 +71,7 @@ object Layouts {
             chars("1234567890"),
             chars("qwertyuiop"),
             chars("asdfghjkl"),
-            listOf(Key(KType.SHIFT, weight = SIDE_KEY)) + chars("zxcvbnm") + Key(KType.DELETE, weight = SIDE_KEY),
+            listOf(Key(KType.SHIFT)) + chars("zxcvbnm") + Key(KType.DELETE),
             bottom("123")
         )
         // Both symbol pages keep the letters' five rows and their widths, so the keyboard does not change size between pages
@@ -79,7 +79,7 @@ object Layouts {
             chars("1234567890"),
             chars("-/:;()$&@\""),
             chars("#%*+=_~<>"),
-            listOf(Key(KType.MODE, "#+=", weight = SIDE_KEY)) + chars(".,?!'^`") + Key(KType.DELETE, weight = SIDE_KEY),
+            listOf(Key(KType.MODE, "#+=")) + chars(".,?!'^`") + Key(KType.DELETE),
             bottom("ABC")
         )
         // Pads: a full four by four of equal square keys, with their rarer signs held on another and marked on it
@@ -89,7 +89,7 @@ object Layouts {
             chars("[]{}#%^*+="),
             chars("_\\|~<>€£¥•"),
             chars("°§¶©®™±×÷"),
-            listOf(Key(KType.MODE, "123", weight = SIDE_KEY)) + chars(",?!'„”…") + Key(KType.DELETE, weight = SIDE_KEY),
+            listOf(Key(KType.MODE, "123")) + chars(",?!'„”…") + Key(KType.DELETE),
             bottom("ABC")
         )
     }
@@ -102,12 +102,12 @@ object Layouts {
         listOf(Key(KType.CHAR, bottom[0].toString(), special = true), Key(KType.CHAR, "0"), Key(KType.CHAR, bottom[1].toString(), special = true), Key(KType.ENTER, "\n", "return"))
     )
 
-    // the bottom row is as tall as the others; its side keys are narrow, so the space bar is as wide as it gets
+    // the bottom row, lower than the others, runs from edge to edge: its ends as wide as shift and delete, the space bar
+    // taking what they and the dot leave
     private fun bottom(modeLabel: String) = listOf(
-        Key(KType.MODE, modeLabel, weight = 1.1f),
-        Key(KType.SPACE, " ", "space", weight = 0f),
-        Key(KType.CHAR, ".", weight = 0.95f, special = true),
-        // return is a send arrow in a circle in the middle of its slot; only a touch on the circle types it
-        Key(KType.ENTER, "\n", "return", weight = 1.35f, round = true)
+        Key(KType.MODE, modeLabel, heightScale = LOW),
+        Key(KType.SPACE, " ", "space", weight = 0f, heightScale = LOW),
+        Key(KType.CHAR, ".", special = true, heightScale = LOW),
+        Key(KType.ENTER, "\n", "return", heightScale = LOW)
     )
 }
