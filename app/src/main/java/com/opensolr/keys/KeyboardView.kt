@@ -18,7 +18,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The keys: keys of one size, their corners barely rounded, with thin gaps and a faint shadow, the preview balloon above a pressed letter. */
-// the round return key's colours, read once
+// the round keys' colours, read once
 private val ReturnPressed = Color.parseColor("#A9C3EE")
 private val ReturnFill = Color.parseColor("#C9DAF5")
 private val ReturnRim = Color.parseColor("#9DB4DC")
@@ -206,13 +206,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 }
                 r == last -> {
                     var x = side
-                    val fixed = row.filter { it.weight > 0f }.sumOf { (it.weight * unit).toDouble() }.toFloat()
+                    // a round key is a circle as tall as the row
+                    fun wide(k: Key) = if (k.round) keyH else k.weight * unit
+                    val fixed = row.filter { it.weight > 0f }.sumOf { wide(it).toDouble() }.toFloat()
                     val spaceW = w - 2 * side - fixed - (row.size - 1) * gap
-                    for (k in row) { k.x = x; k.w = if (k.weight > 0f) k.weight * unit else spaceW; x += k.w + gap }
-                    for (k in row) if (k.round) {
-                        val dia = min(k.w * 0.95f, keyH * 1.05f)
-                        k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
-                    }
+                    for (k in row) { k.x = x; k.w = if (k.weight > 0f) wide(k) else spaceW; x += k.w + gap }
                 }
                 r == last - 1 -> {
                     // the keys between shift and delete as wide as every other key; shift and delete share the rest
@@ -280,7 +278,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 else -> { run(l, left); run(rt, right + 0.5f * p) }
             }
             for (k in row) if (k.round) {
-                val dia = min(k.w * 0.95f, keyH * 1.05f)
+                val dia = min(k.w, keyH)
                 k.x += (k.w - dia) / 2; k.y += (k.h - dia) / 2; k.w = dia; k.h = dia
             }
             y += rh + rowGap
@@ -353,7 +351,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         if (k.type == KType.SHIFT && drawnShift != Shift.OFF) color = Color.WHITE
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
-        if (k.type == KType.ENTER && k.round) {
+        if (k.round) {
             // the same shadow as under the keys: the circle again a little lower, fading out over 3 dp
             fill.color = KEY_SHADOW_FADE
             c.drawCircle(k.x + k.w / 2, k.y + k.h / 2 + 3 * d, k.w / 2, fill)
@@ -365,7 +363,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
             c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2, fill)
             stroke.color = ReturnRim; stroke.strokeWidth = 1f * d
             c.drawCircle(k.x + k.w / 2, k.y + k.h / 2, k.w / 2 - 0.5f * d, stroke)
-            drawSend(c, k.x + k.w / 2 + k.w * 0.03f, k.y + k.h / 2, k.w * 0.62f, pressed)
+            if (k.type == KType.ENTER) drawSend(c, k.x + k.w / 2 + k.w * 0.03f, k.y + k.h / 2, k.w * 0.62f, pressed)
+            else {
+                text.color = colorText; text.textSize = keyH * 0.36f
+                val room = k.w * 0.74f; val wide = text.measureText(k.label)
+                if (wide > room) text.textSize *= room / wide
+                c.drawText(k.label, k.x + k.w / 2, k.y + k.h / 2 - (text.descent() + text.ascent()) / 2, text)
+            }
             return
         }
         if (k.type == KType.ENTER) {
@@ -519,7 +523,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         // split or a number pad: a touch in the empty middle or the margins types nothing
         if ((split || mode.pad) && bestD > unit * unit * 0.36f) return null
         // return is typed only by a touch on its circle: the space around it, under delete, belongs to the other keys
-        if (best != null && best.round && bestD > 0f) {
+        if (best != null && best.round && best.type == KType.ENTER && bestD > 0f) {
             best = null; bestD = Float.MAX_VALUE
             for (k in keys) {
                 if (k.round) continue

@@ -104,10 +104,10 @@ object Layouts {
 
     // the bottom row is as tall as the others; its side keys are narrow, so the space bar is as wide as it gets
     private fun bottom(modeLabel: String) = listOf(
-        Key(KType.MODE, modeLabel, weight = 1.1f),
+        Key(KType.MODE, modeLabel, weight = 1.1f, round = true),
         Key(KType.SPACE, " ", "space", weight = 0f),
         Key(KType.CHAR, ".", weight = 0.95f, special = true),
-        // return is a send arrow in a circle in the middle of its slot; only a touch on the circle types it
+        // the pages key and return are circles as tall as the row; return is a send arrow, typed only by a touch on it
         Key(KType.ENTER, "\n", "return", weight = 1.35f, round = true)
     )
 }
