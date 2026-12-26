@@ -86,7 +86,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private var splitRows = false
 
     // the keyboard keeps the iOS 27 height; the keys fill it, square, with the same thin gap between them and around them
-    private val gap = 5 * d
+    private val gap = (5 * d).roundToInt().toFloat()
     private val side = gap
     // the top row right under the bar
     private val topPad = 0f
@@ -133,15 +133,27 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     /**
      * The phone's graphics chip falls asleep some 80 ms after the last thing drawn, and waking it holds the next key back by
-     * about 8 ms: while keys follow one another a light frame in between keeps it awake; a moment after the last key it may sleep.
+     * about 8 ms: while the keys are on the screen a light frame now and then keeps it awake, so the first key after a pause
+     * comes as fast as the others. Off the screen nothing runs.
      */
-    private var lastPressAt = 0L
     private val awake = object : Runnable {
-        override fun run() {
-            if (SystemClock.uptimeMillis() - lastPressAt > AWAKE_MS) return
-            invalidate()
-            postDelayed(this, AWAKE_STEP_MS)
-        }
+        override fun run() { prepare(); invalidate(); postDelayed(this, AWAKE_STEP_MS) }
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        removeCallbacks(awake)
+        if (isVisible) post(awake)
+    }
+
+    /** What a key press would otherwise wait for, made ahead of it, one thing at a time: the balloon's window, then each shift state's keys. */
+    private fun prepare() {
+        if (width == 0 || activeKey != null || !isAttachedToWindow) return
+        if (balloonOn && !mode.pad && !preview.isShowing) { placeBalloon(); return }
+        if (android.os.Build.VERSION.SDK_INT < 29 || baseDirty) return
+        val next = Shift.entries.firstOrNull { !ready(it) } ?: return
+        record(next)
+        under = next
     }
 
     init { isClickable = true }
@@ -154,10 +166,10 @@ class KeyboardView(ctx: Context) : View(ctx) {
         return (IOS_TOP * d + rowsH + (n - 1) * kh * ROW_GAP + IOS_BOTTOM * d).roundToInt()
     }
 
-    /** The key height that fills the keyboard's height, all but the pads above and below and the gaps between rows. */
+    /** The key height that fills the keyboard's height, all but the pads above and below and the gaps between rows; whole pixels, so every row is exactly as tall as the next. */
     private fun fillKeyH(): Float {
         val scales = rows.sumOf { r -> (r.firstOrNull()?.heightScale ?: 1f).toDouble() }.toFloat()
-        return (keyboardHeight() - topPad - bottomPad - (rows.size - 1) * gap) / scales
+        return kotlin.math.floor((keyboardHeight() - topPad - bottomPad - (rows.size - 1) * gap) / scales)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -179,8 +191,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         var y = topPad
         if (mode.pad) {
             // a number pad is a block of equal square keys in the middle, its columns straight
-            unit = min(keyH, (w - 2 * side - (PAD_COLUMNS - 1) * gap) / PAD_COLUMNS)
-            y += (keyH - unit) * rows.size / 2
+            unit = kotlin.math.floor(min(keyH, (w - 2 * side - (PAD_COLUMNS - 1) * gap) / PAD_COLUMNS))
+            y += kotlin.math.floor((keyH - unit) * rows.size / 2)
             keyH = unit
         }
         val last = rows.size - 1
@@ -288,26 +300,48 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         if (android.os.Build.VERSION.SDK_INT < 29 || bases.isEmpty() || !c.isHardwareAccelerated) {
+            drawnShift = shift
             c.drawColor(colorBg)
             for (k in keys) drawKey(c, k)
             return
         }
         if (baseDirty) { recorded.fill(false); baseDirty = false }
         // one layer per shift state, recorded once: switching the shift shows another layer and draws nothing
-        val at = shift.ordinal
-        val node = bases[at] ?: android.graphics.RenderNode("keys$at").apply { setUseCompositingLayer(true, null) }.also { bases[at] = it }
-        // the system drops the recorded keys while the view is hidden (emoji panel up)
-        if (!recorded[at] || !node.hasDisplayList() || node.width != width || node.height != height) {
-            node.setPosition(0, 0, width, height)
-            val rc = node.beginRecording(width, height)
-            rc.drawColor(colorBg)
-            for (k in keys) drawKey(rc, k, false)
-            node.endRecording()
-            recorded[at] = true
-        }
+        if (!ready(shift)) record(shift)
+        val node = bases[shift.ordinal] ?: return
+        drawnShift = shift
+        under?.let { u -> if (u != shift && ready(u)) bases[u.ordinal]?.let { c.drawRenderNode(it) } }
+        under = null
         c.drawRenderNode(node)
         pressedKey?.let { drawKey(c, it, true) }
     }
+
+    /** The keys of this shift state are recorded as they are now (the system drops them while the view is hidden, emoji panel up). */
+    @android.annotation.TargetApi(29)
+    private fun ready(s: Shift): Boolean {
+        val node = bases[s.ordinal] ?: return false
+        return recorded[s.ordinal] && node.hasDisplayList() && node.width == width && node.height == height
+    }
+
+    @android.annotation.TargetApi(29)
+    private fun record(s: Shift) {
+        val at = s.ordinal
+        val node = bases[at] ?: android.graphics.RenderNode("keys$at").apply { setUseCompositingLayer(true, null) }.also { bases[at] = it }
+        drawnShift = s
+        node.setPosition(0, 0, width, height)
+        val rc = node.beginRecording(width, height)
+        rc.drawColor(colorBg)
+        for (k in keys) drawKey(rc, k, false)
+        node.endRecording()
+        recorded[at] = true
+        drawnShift = shift
+    }
+
+    /** Keys just recorded, not on screen yet: drawn once, hidden under the ones on screen, so the graphics chip has them ready. */
+    private var under: Shift? = null
+
+    /** The shift state the keys are being drawn in. */
+    private var drawnShift = Shift.OFF
 
     private fun isSpecial(k: Key) = k.special || when (k.type) {
         KType.CHAR, KType.SPACE -> false
@@ -316,7 +350,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun drawKey(c: Canvas, k: Key, pressed: Boolean = k === pressedKey) {
         var color = if (isSpecial(k)) colorSpecial else colorKey
-        if (k.type == KType.SHIFT && shift != Shift.OFF) color = Color.WHITE
+        if (k.type == KType.SHIFT && drawnShift != Shift.OFF) color = Color.WHITE
         else if (isSpecial(k) && pressed) color = colorKey
         else if ((k.type == KType.SPACE || k.type == KType.CHAR) && pressed && !k.special) color = colorSpecial
         if (k.type == KType.ENTER && k.round) {
@@ -357,7 +391,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         c.drawRoundRect(k.x, k.y, k.x + k.w, k.y + k.h, round, round, fill)
 
         val cx = k.x + k.w / 2; val cy = k.y + k.h / 2
-        val shiftOn = k.type == KType.SHIFT && shift != Shift.OFF
+        val shiftOn = k.type == KType.SHIFT && drawnShift != Shift.OFF
         val ink = if (shiftOn) Color.BLACK else colorText
         when (k.type) {
             KType.CHAR -> {
@@ -365,7 +399,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 // a key with a symbol carries its letter a little smaller and higher, so the symbol has the corner to itself
                 text.color = ink
                 text.textSize = k.h * (if (hint != null) LETTER_WITH_HINT else 0.6f)
-                val s = if (mode == Mode.LETTERS && shift != Shift.OFF) k.text.uppercase() else k.text
+                val s = if (mode == Mode.LETTERS && drawnShift != Shift.OFF) k.text.uppercase() else k.text
                 val lift = if (hint != null) k.h * LETTER_LIFT else 0f
                 c.drawText(s, cx, cy - (text.descent() + text.ascent()) / 2 - lift, text)
                 if (hint != null) {
@@ -388,9 +422,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 text.color = ink
                 text.textSize = keyH * 0.36f
                 val s = when (k.type) { KType.ENTER -> enterLabel; else -> k.label }
+                val room = k.w - 8 * d; val wide = text.measureText(s)
+                if (wide > room) text.textSize *= room / wide
                 c.drawText(s, cx, cy - (text.descent() + text.ascent()) / 2, text)
             }
-            KType.SHIFT -> drawShift(c, cx, cy, ink, shift)
+            KType.SHIFT -> drawShift(c, cx, cy, ink, drawnShift)
             KType.DELETE -> drawDelete(c, cx, cy, ink)
             KType.EMOJI -> drawEmoji(c, cx, cy, ink)
         }
@@ -572,8 +608,6 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun press(k: Key) {
         activeKey = k; pressedKey = k; repeatFired = false
-        lastPressAt = SystemClock.uptimeMillis()
-        removeCallbacks(awake); postDelayed(awake, AWAKE_STEP_MS)
         // two taps in a row lock the shift, not two taps with a letter between them
         if (k.type != KType.SHIFT) lastShiftTap = 0L
         listener?.onPressed(k)
@@ -653,26 +687,34 @@ class KeyboardView(ctx: Context) : View(ctx) {
         val stem = k.h * (1.15f + 0.6f * (s - 1f))
         val pw = k.w * 1.8f * s
         val ph = k.h * 1.6f * s + stem
-        // room above the keys for the tallest balloon of the top row
-        val above = (keyH * 1.3f * (1.6f * s + 1.15f + 0.6f * (s - 1f))).roundToInt()
-        getLocationInWindow(winPos)
-        val wx = winPos[0]; val wy = winPos[1] - above
-        val ww = width; val wh = height + above
+        val above = roomAbove()
         // centred over the key; a key at the keyboard's edge gets a body that starts at its outer side and widens inwards
         val centred = k.x + k.w / 2 - pw / 2
         val flush = when { centred < 0f -> -1; centred + pw > width -> 1; else -> 0 }
         val bx = when (flush) { -1 -> k.x; 1 -> k.x + k.w - pw; else -> centred }
         previewView.set(label, k.w, stem, keyH * 1.15f * s, bx, above + k.y + k.h - ph, pw, ph, flush)
+        placeBalloon()
+        previewView.invalidate()
+    }
+
+    /** Room above the keys for the tallest balloon of the top row. */
+    private fun roomAbove(): Int { val s = balloonPercent / 100f; return (keyH * 1.3f * (1.6f * s + 1.15f + 0.6f * (s - 1f))).roundToInt() }
+
+    /** The balloon's window over the keys as they are now; it stays there, empty, between keys. */
+    private fun placeBalloon() {
+        val above = roomAbove()
+        getLocationInWindow(winPos)
+        val wx = winPos[0]; val wy = winPos[1] - above
+        val ww = width; val wh = height + above
         if (!preview.isShowing) { preview.width = ww; preview.height = wh; preview.contentView = previewView; preview.showAtLocation(this, android.view.Gravity.NO_GRAVITY, wx, wy) }
         else if (wx != previewX || wy != previewY || ww != preview.width || wh != preview.height) preview.update(wx, wy, ww, wh)
         previewX = wx; previewY = wy
-        previewView.invalidate()
     }
 
     private var previewX = 0; private var previewY = 0
 
     fun dismissPopups() {
-        removeCallbacks(longPress); removeCallbacks(repeat); removeCallbacks(hidePreview); removeCallbacks(awake)
+        removeCallbacks(longPress); removeCallbacks(repeat); removeCallbacks(hidePreview)
         previewView.clear()
         if (preview.isShowing) preview.dismiss()
         if (accents.isShowing) accents.dismiss()
@@ -723,9 +765,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         /** Touch noise: a contact this soon after another, this close to it (in key sizes), is the same touch. */
         const val NOISE_MS = 40L
         const val NOISE_REACH = 0.6f
-        /** The light frames between keys: how often, and for how long after the last key. */
+        /** How often the light frame that keeps the graphics awake is drawn. */
         const val AWAKE_STEP_MS = 55L
-        const val AWAKE_MS = 400L
     }
 
     /** The enlarged key shown above a pressed letter. */
